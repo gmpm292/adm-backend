@@ -1,4 +1,4 @@
-import { IsNumberString, IsString } from 'class-validator';
+import { IsBooleanString, IsNumberString, IsString } from 'class-validator';
 import { BaseFiltersValidator } from '../../../../core/filters-validator/base-filters.validator';
 
 export class InventoryFiltersValidator extends BaseFiltersValidator {
@@ -22,6 +22,9 @@ export class InventoryFiltersValidator extends BaseFiltersValidator {
 
   @IsNumberString()
   minStock: string;
+
+  @IsBooleanString()
+  isSaleInventory: string;
 
   @IsString()
   'business.name': string;

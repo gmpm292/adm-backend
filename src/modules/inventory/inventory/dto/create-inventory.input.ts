@@ -1,4 +1,11 @@
-import { IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsInt,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { CreateSecurityBaseInput } from '../../../../core/dtos/create-security-base.input';
 
 /**
@@ -7,7 +14,8 @@ import { CreateSecurityBaseInput } from '../../../../core/dtos/create-security-b
  *   productId: 1,
  *   currentStock: 100,
  *   minStock: 10,
- *   location: "Warehouse A, Shelf 3"
+ *   location: "Warehouse A, Shelf 3",
+ *   isSaleInventory: true
  * }
  */
 export class CreateInventoryInput extends CreateSecurityBaseInput {
@@ -27,4 +35,9 @@ export class CreateInventoryInput extends CreateSecurityBaseInput {
   @IsOptional()
   @MaxLength(100)
   location?: string;
+
+  /** Sales take stock only from this inventory. */
+  @IsBoolean()
+  @IsOptional()
+  isSaleInventory?: boolean;
 }

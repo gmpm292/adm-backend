@@ -1,5 +1,5 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
-import { EntityManager, IsNull, Repository } from 'typeorm';
+import { EntityManager, IsNull, Not, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { CreateInventoryInput } from '../dto/create-inventory.input';
 import { UpdateInventoryInput } from '../dto/update-inventory.input';
@@ -92,6 +92,7 @@ export class InventoryService extends BaseService<Inventory> {
     const inventory: Inventory = {
       minStock: rest.minStock,
       location,
+      isSaleInventory: !!rest.isSaleInventory,
       product,
       business: product.business,
       office: { id: office.id } as Office,
@@ -108,6 +109,14 @@ export class InventoryService extends BaseService<Inventory> {
       undefined,
       manager,
     );
+    if (inventory.isSaleInventory) {
+      await this.assertSingleSaleInventory(
+        productId,
+        office.id as number,
+        undefined,
+        manager,
+      );
+    }
 
     const invCreated = await super.baseCreate({
       data: inventory,
@@ -161,6 +170,54 @@ export class InventoryService extends BaseService<Inventory> {
           : 'Este producto ya tiene un inventario sin ubicación en esa oficina: indica una ubicación distinta',
       );
     }
+  }
+
+  /**
+   * A product has at most one sale inventory per office: sales take stock
+   * only from it. The partial unique index in the database backs this up.
+   */
+  private async assertSingleSaleInventory(
+    productId: number,
+    officeId: number,
+    exceptId: number | undefined,
+    manager: EntityManager,
+  ): Promise<void> {
+    const current = await manager.getRepository(Inventory).findOne({
+      where: {
+        product: { id: productId },
+        office: { id: officeId },
+        isSaleInventory: true,
+        ...(exceptId && { id: Not(exceptId) }),
+      },
+    });
+    if (current) {
+      const where = current.location ? ` («${current.location}»)` : '';
+      throw new ConflictError(
+        `Este producto ya tiene un inventario de venta${where} en esa oficina: desmárcalo antes de marcar otro`,
+      );
+    }
+  }
+
+  /**
+   * Active sale inventories of a product, oldest first: the only ones a sale
+   * takes stock from. With `officeId`, only that office's one.
+   */
+  async findSaleInventories(
+    productId: number,
+    officeId?: number,
+    manager?: EntityManager,
+  ): Promise<Inventory[]> {
+    const repository =
+      manager?.getRepository(Inventory) ?? this.inventoryRepository;
+    return repository.find({
+      where: {
+        product: { id: productId },
+        isSaleInventory: true,
+        ...(officeId && { office: { id: officeId } }),
+      },
+      relations: { product: true, office: true },
+      order: { createdAt: 'ASC' },
+    });
   }
 
   /** Listado con el producto (categoría y unidad) y su lugar en la empresa. */
@@ -282,6 +339,7 @@ export class InventoryService extends BaseService<Inventory> {
   /**
    * Cambia el mínimo y la ubicación; las existencias no se editan aquí. La
    * ubicación nueva no puede repetirse en la oficina.
+   * It also marks or unmarks the sale inventory (one per product and office).
    */
   async update(
     id: number,
@@ -315,6 +373,20 @@ export class InventoryService extends BaseService<Inventory> {
         );
       }
       data.location = (location ?? null) as string;
+    }
+    if (
+      updateInventoryInput.isSaleInventory !== undefined &&
+      updateInventoryInput.isSaleInventory !== inventory.isSaleInventory
+    ) {
+      if (updateInventoryInput.isSaleInventory && inventory.office?.id) {
+        await this.assertSingleSaleInventory(
+          inventory.product.id as number,
+          inventory.office.id,
+          id,
+          manager ?? this.inventoryRepository.manager,
+        );
+      }
+      data.isSaleInventory = updateInventoryInput.isSaleInventory;
     }
 
     return super.baseUpdate({
@@ -367,6 +439,7 @@ export class InventoryService extends BaseService<Inventory> {
   /**
    * Restaura solo los eliminados de la lista y devuelve cuántos. Exige que su
    * producto no esté eliminado y que no haya otro activo en esa ubicación.
+   * A restored sale inventory needs the office to have no other active one.
    */
   async restore(
     ids: number[],
@@ -414,6 +487,14 @@ export class InventoryService extends BaseService<Inventory> {
       ) {
         throw new ConflictError(
           `Ya hay otro inventario de "${inventory.product.name}" en esa ubicación`,
+        );
+      }
+      if (
+        inventory.isSaleInventory &&
+        active.some((other) => other.isSaleInventory)
+      ) {
+        throw new ConflictError(
+          `"${inventory.product.name}" ya tiene otro inventario de venta en esa oficina: desmárcalo antes de restaurar este`,
         );
       }
     }

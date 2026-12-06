@@ -24,6 +24,7 @@ import { InventoryMovementService } from '../../inventory-movement/services/inve
 import { ReserveReleaseReason } from '../enums/reserve-release-reason';
 import { ConditionalOperator } from '../../../../core/graphql/remote-operations/enums/conditional-operation.enum';
 import { InventoryMovement } from '../../inventory-movement/entities/inventory-movement.entity';
+import { Inventory } from '../../inventory/entities/inventory.entity';
 import { BadRequestError } from '../../../../core/errors/appErrors/BadRequestError.error';
 import { UnitOfMeasureService } from '../../unit-of-measure/services/unit-of-measure.service';
 import { MaterialCostService } from '../../../payroll/material-cost/services/material-cost.service';
@@ -669,10 +670,11 @@ export class ProductService extends BaseService<Product> {
   }
 
   /**
-   * Reserva existencias para una venta: crea salidas marcadas como reserva,
-   * sacando primero de los inventarios más antiguos del producto (solo los de
-   * la oficina `officeId`, la tienda de la venta, si llega). Devuelve el
-   * `reservationId` que agrupa esas salidas. Lanza si no hay stock suficiente.
+   * Reserva existencias para una venta: crea salidas marcadas como reserva.
+   * Stock comes only from the product's sale inventories (the one of office
+   * `officeId`, the sale's store, when given; oldest first otherwise).
+   * Devuelve el `reservationId` que agrupa esas salidas. Lanza si el producto
+   * no tiene inventario de venta o si no hay stock suficiente.
    */
   public async validateAndReserveStock(
     productId: number,
@@ -692,13 +694,18 @@ export class ProductService extends BaseService<Product> {
       );
     }
 
-    const inventory = await this.inventoryService.findByProduct(
+    // Checks the product exists and is within the user's scope.
+    const product = await this.findOne(productId, cu, scopes, manager);
+    const inventory = await this.inventoryService.findSaleInventories(
       productId,
-      cu,
-      scopes,
-      manager,
       officeId,
+      manager,
     );
+    if (inventory.length === 0) {
+      throw new BadRequestError(
+        `"${product.name}" no tiene inventario de venta${officeId ? ' en esta tienda' : ''}: marca uno en Inventarios para poder venderlo`,
+      );
+    }
 
     const availableStock = inventory.reduce(
       (sum, inv) => sum + inv.currentStock,
@@ -706,7 +713,7 @@ export class ProductService extends BaseService<Product> {
     );
 
     if (availableStock < quantity) {
-      const name = inventory[0]?.product?.name ?? `#${productId}`;
+      const name = product.name;
       throw new BadRequestError(
         `Stock insuficiente de "${name}": disponible ${availableStock}, solicitado ${quantity}`,
       );
@@ -793,8 +800,9 @@ export class ProductService extends BaseService<Product> {
     if (!movements || movements.length === 0) {
       // Ventas cargadas sin movimientos de inventario (datos importados): al
       // devolverlas la mercancía entra igualmente, al primer inventario.
+      // The sale inventory is preferred over the oldest one.
       if (reason === ReserveReleaseReason.SALE_REFUND) {
-        const [inventory] = await this.inventoryService.findByProduct(
+        const inventory = await this.returnTarget(
           productId,
           cu,
           scopes,
@@ -850,14 +858,9 @@ export class ProductService extends BaseService<Product> {
         .filter((movement) => movement.inventory.deletedAt)
         .map((movement) => movement.inventory.id as number),
     );
-    const [fallback] = deleted.size
-      ? await this.inventoryService.findByProduct(
-          productId,
-          cu,
-          scopes,
-          manager,
-        )
-      : [];
+    const fallback = deleted.size
+      ? await this.returnTarget(productId, cu, scopes, manager)
+      : undefined;
 
     let remainingQuantity = quantity;
     for (const [inventoryId, pending] of outstanding) {
@@ -888,6 +891,28 @@ export class ProductService extends BaseService<Product> {
 
       remainingQuantity -= quantityToReturn;
     }
+  }
+
+  /**
+   * Inventory that receives returned stock when the original one is gone:
+   * the oldest sale inventory, or else the oldest active inventory.
+   */
+  private async returnTarget(
+    productId: number,
+    cu?: JWTPayload,
+    scopes?: ScopedAccessEnum[],
+    manager?: EntityManager,
+  ): Promise<Inventory | undefined> {
+    const inventories = await this.inventoryService.findByProduct(
+      productId,
+      cu,
+      scopes,
+      manager,
+    );
+    return (
+      inventories.find((inventory) => inventory.isSaleInventory) ??
+      inventories[0]
+    );
   }
 
   /**

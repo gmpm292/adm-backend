@@ -125,16 +125,24 @@ export class SaleCatalogService {
       // Sin precio en ninguna moneda activa no se puede vender.
       if (paymentOptions.length === 0) continue;
 
+      // Solo el stock de la tienda: la venta reserva de sus inventarios.
+      // Only the store's sale inventory counts; products without one, or out
+      // of stock, cannot be sold and are left out.
+      const stock = (product.inventories ?? [])
+        .filter(
+          (inventory) =>
+            inventory.isSaleInventory && inventory.office?.id === office.id,
+        )
+        .reduce((sum, inventory) => sum + inventory.currentStock, 0);
+      if (stock <= 0) continue;
+
       catalogProducts.push({
         id: product.id as number,
         name: product.name,
         categoryId: product.category?.id ?? null,
         categoryName: product.category?.name ?? null,
         unit: product.unitOfMeasure?.symbol ?? null,
-        // Solo el stock de la tienda: la venta reserva de sus inventarios.
-        stock: (product.inventories ?? [])
-          .filter((inventory) => inventory.office?.id === office.id)
-          .reduce((sum, inventory) => sum + inventory.currentStock, 0),
+        stock,
         baseCurrency: product.baseCurrency,
         prices: paymentOptions.map((option) => ({
           currency: option.currency,
