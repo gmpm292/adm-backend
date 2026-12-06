@@ -21,6 +21,8 @@ type Inventory implements SecurityBaseEntity {
   "Por debajo de esta cantidad el inventario se marca para reponer"
   minStock: Int
   location: String
+  "Sales take stock only from this inventory. At most one per product and office"
+  isSaleInventory: Boolean!
   product: Product!
 }
 
@@ -40,6 +42,8 @@ input CreateInventoryInput {
   currentStock: Int!
   minStock: Int
   location: String
+  "Defaults to false"
+  isSaleInventory: Boolean
 }
 
 input UpdateInventoryInput {
@@ -48,6 +52,7 @@ input UpdateInventoryInput {
   minStock: Int
   "null lo quita"
   location: String
+  isSaleInventory: Boolean
 }
 
 extend type Query {

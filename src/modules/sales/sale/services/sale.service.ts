@@ -722,12 +722,16 @@ export class SaleService extends BaseService<Sale> {
           STOCK_SCOPES,
         );
         // Con tienda en la sesión, solo su stock (el que reservará la venta).
-        line.available = (product.inventories ?? [])
-          .filter(
-            (inventory) =>
-              !cu?.officeId || inventory.office?.id === cu.officeId,
-          )
-          .reduce((sum, inventory) => sum + inventory.currentStock, 0);
+        // Only sale inventories count: a sale takes stock from nowhere else.
+        const saleInventories = (product.inventories ?? []).filter(
+          (inventory) =>
+            inventory.isSaleInventory &&
+            (!cu?.officeId || inventory.office?.id === cu.officeId),
+        );
+        line.available = saleInventories.reduce(
+          (sum, inventory) => sum + inventory.currentStock,
+          0,
+        );
 
         const paymentOptions =
           await this.productService.calculatePaymentOptions(
@@ -741,7 +745,9 @@ export class SaleService extends BaseService<Sale> {
           total: option.total,
         }));
 
-        if (line.available < detail.quantity) {
+        if (saleInventories.length === 0) {
+          line.error = `"${product.name}" no tiene inventario de venta`;
+        } else if (line.available < detail.quantity) {
           line.error =
             line.available > 0
               ? `Solo quedan ${line.available} de "${product.name}"`
