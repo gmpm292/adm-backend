@@ -15,6 +15,7 @@ import { WorkerModule } from '../../payroll/worker/worker.module';
 import { InventoryModule } from '../../inventory/inventory/inventory.module';
 import { InventoryMovementModule } from '../../inventory/inventory-movement/inventory-movement.module';
 import { PaymentRollbackModule } from '../../payroll/payment-processing/payment-rollback.module';
+import { TransferCardModule } from '../transfer-card/transfer-card.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { PaymentRollbackModule } from '../../payroll/payment-processing/payment-
     forwardRef(() => InventoryModule),
     forwardRef(() => InventoryMovementModule),
     PaymentRollbackModule,
+    TransferCardModule,
   ],
   providers: [SaleResolver, SaleService, SaleCatalogService],
   exports: [SaleResolver, SaleService],

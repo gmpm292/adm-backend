@@ -138,6 +138,15 @@ type SaleCatalogProduct {
   maxQuantity: Float
 }
 
+# Card a customer can transfer money to
+type SaleCatalogTransferCard {
+  id: Int!
+  number: String!
+  holder: String!
+  bank: String!
+  isFiscalAccount: Boolean!
+}
+
 type SaleCatalogWorker {
   id: Int!
   name: String!
@@ -154,6 +163,8 @@ type SaleCatalog {
   categories: [SaleCatalogCategory!]!
   products: [SaleCatalogProduct!]!
   workers: [SaleCatalogWorker!]!
+  # Active cards usable at this store for TRANSFER payments
+  transferCards: [SaleCatalogTransferCard!]!
   # Trabajador vinculado al usuario de la sesión
   currentWorkerId: Int
   canChooseSeller: Boolean!
@@ -215,6 +226,8 @@ input MakeSalePaymentInput {
   amount: Float!
   currency: String!
   paymentMethod: PaymentMethod!
+  "Required for TRANSFER: an active card usable at the sale's store"
+  transferCardId: Int
 }
 
 input MakeSaleInput {

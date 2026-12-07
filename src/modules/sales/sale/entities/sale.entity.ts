@@ -27,6 +27,8 @@ export class Sale extends SecurityBaseEntity {
     currency: string; // Código ISO 4217 (USD, EUR, CUP, etc.)
     paymentMethod: PaymentMethod;
     paymentDetails?: Record<string, unknown>; //Almacena datos flexibles del pago. Tarjetas (últimos 4 dígitos, banco), transferencias (referencia), etc.
+    // TRANSFER payments store `paymentDetails.transferCard`: a copy of the
+    // card the money went to (`TransferCardSnapshot`).
   }>;
 
   @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })

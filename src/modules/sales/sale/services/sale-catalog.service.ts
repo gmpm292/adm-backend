@@ -10,6 +10,10 @@ import { ProductService } from '../../../inventory/product/services/product.serv
 import { Currency } from '../../../payroll/currency/entities/currency.entity';
 import { Worker } from '../../../payroll/worker/entities/worker.entity';
 import { isSellerOnly } from '../helpers/sale-scopes';
+import {
+  TransferCardService,
+  TransferCardSnapshot,
+} from '../../transfer-card/services/transfer-card.service';
 
 type CatalogOffice = {
   id: number;
@@ -47,6 +51,8 @@ export type SaleCatalog = {
     workerType: string;
     userId: number | null;
   }>;
+  /** Active cards usable at this store for TRANSFER payments. */
+  transferCards: TransferCardSnapshot[];
   currentWorkerId: number | null;
   canChooseSeller: boolean;
 };
@@ -62,6 +68,7 @@ export class SaleCatalogService {
   constructor(
     @InjectEntityManager() private readonly manager: EntityManager,
     private readonly productService: ProductService,
+    private readonly transferCardService: TransferCardService,
   ) {}
 
   /**
@@ -87,6 +94,7 @@ export class SaleCatalogService {
       categories: [],
       products: [],
       workers: [],
+      transferCards: [],
       currentWorkerId: null,
       canChooseSeller: !isSellerOnly(cu),
     };
@@ -99,22 +107,33 @@ export class SaleCatalogService {
         { business: { id: office.businessId }, office: IsNull() },
       ] as unknown as FindOptionsWhere<T>[];
 
-    const [products, workers, activeCurrencies] = await Promise.all([
-      this.manager.find(Product, {
-        where: inStore<Product>(),
-        relations: {
-          category: true,
-          unitOfMeasure: true,
-          inventories: { office: true },
-        },
-        order: { name: 'ASC' },
-      }),
-      this.manager.find(Worker, {
-        where: inStore<Worker>(),
-        relations: { user: true },
-      }),
-      this.manager.find(Currency, { where: { isActive: true } }),
-    ]);
+    const [products, workers, activeCurrencies, transferCards] =
+      await Promise.all([
+        this.manager.find(Product, {
+          where: inStore<Product>(),
+          relations: {
+            category: true,
+            unitOfMeasure: true,
+            inventories: { office: true },
+          },
+          order: { name: 'ASC' },
+        }),
+        this.manager.find(Worker, {
+          where: inStore<Worker>(),
+          relations: { user: true },
+        }),
+        this.manager.find(Currency, { where: { isActive: true } }),
+        // The store, plus the cashier's department and team when they have one.
+        this.transferCardService.findUsable(
+          {
+            businessId: office.businessId,
+            officeId: office.id,
+            departmentId: cu.departmentId,
+            teamId: cu.teamId,
+          },
+          this.manager,
+        ),
+      ]);
 
     const catalogProducts: SaleCatalog['products'] = [];
     for (const product of products) {
@@ -201,6 +220,9 @@ export class SaleCatalogService {
         .sort((a, b) => a.name.localeCompare(b.name)),
       products: catalogProducts,
       workers: catalogWorkers,
+      transferCards: transferCards.map((card) =>
+        this.transferCardService.snapshot(card),
+      ),
       currentWorkerId:
         catalogWorkers.find((worker) => worker.userId === cu.sub)?.id ?? null,
     };

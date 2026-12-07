@@ -1,0 +1,83 @@
+"""
+Card or account that customers can transfer money to when paying a sale.
+Business, office, department and team say where it can be seen and used:
+with only a business, every office of it; with an office, only that office;
+and so on down the hierarchy.
+"""
+type TransferCard implements SecurityBaseEntity {
+  id: Int!
+  createdAt: Date!
+  updatedAt: Date!
+  deletedAt: Date
+
+  createdBy: User
+  updatedBy: User
+  deletedBy: User
+
+  business: Business
+  office: Office
+  department: Department
+  team: Team
+
+  "Digits only"
+  number: String!
+  holder: String!
+  bank: String!
+  isFiscalAccount: Boolean!
+  "Only active cards can be chosen when charging a sale"
+  isActive: Boolean!
+}
+
+type TransferCardsSummary {
+  data: [TransferCard]!
+  totalCount: Int!
+}
+
+input CreateTransferCardInput {
+  "Required for SUPER; everyone else uses their own business"
+  businessId: Int
+  "Without office, every office of the business can use it"
+  officeId: Int
+  departmentId: Int
+  teamId: Int
+
+  "Spaces and dashes are removed"
+  number: String!
+  holder: String!
+  bank: String!
+  "Defaults to false"
+  isFiscalAccount: Boolean
+  "Defaults to true"
+  isActive: Boolean
+}
+
+input UpdateTransferCardInput {
+  id: Int!
+  "Fields left out keep their value; null removes that level"
+  businessId: Int
+  officeId: Int
+  departmentId: Int
+  teamId: Int
+
+  number: String
+  holder: String
+  bank: String
+  isFiscalAccount: Boolean
+  isActive: Boolean
+}
+
+extend type Query {
+  transferCards(options: ListOptions): TransferCardsSummary!
+  transferCard(id: Int!): TransferCard
+}
+
+extend type Mutation {
+  createTransferCard(
+    createTransferCardInput: CreateTransferCardInput!
+  ): TransferCard!
+  updateTransferCard(
+    updateTransferCardInput: UpdateTransferCardInput!
+  ): TransferCard!
+  removeTransferCards(ids: [Int!]!): [TransferCard]!
+  restoreTransferCards(ids: [Int!]!): Int
+}
