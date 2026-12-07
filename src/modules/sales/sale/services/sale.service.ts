@@ -33,6 +33,7 @@ import { SaleStatus } from '../enums/sale-status.enum';
 import { SaleDetailStatus } from '../../sale-detail/enums/sale-detail-status.enum';
 import { ProductService } from '../../../inventory/product/services/product.service';
 import { PaymentRollbackService } from '../../../payroll/payment-processing/services/payment-rollback.service';
+import { TransferCardService } from '../../transfer-card/services/transfer-card.service';
 import {
   SALE_SCOPES,
   STOCK_SCOPES,
@@ -52,6 +53,8 @@ type SalePayment = {
   amount: number;
   currency: string;
   paymentMethod: PaymentMethod;
+  /** Required for TRANSFER; replaced by `paymentDetails.transferCard`. */
+  transferCardId?: number;
 };
 
 export type SaleQuote = SalePaymentEvaluation & {
@@ -88,6 +91,7 @@ export class SaleService extends BaseService<Sale> {
     private saleDetailService: SaleDetailService,
     private productService: ProductService,
     private paymentRollbackService: PaymentRollbackService,
+    private transferCardService: TransferCardService,
 
     protected scopedAccessService: ScopedAccessService,
   ) {
@@ -249,6 +253,8 @@ export class SaleService extends BaseService<Sale> {
         'details.publicists',
         'details.product',
         'product.category',
+        // The store: charging a draft offers its transfer cards.
+        'office',
       ],
       cu,
       scopes: this.scopesFor(cu, scopes),
@@ -659,6 +665,19 @@ export class SaleService extends BaseService<Sale> {
       throw new BadRequestError(evaluation.message);
     }
 
+    // A TRANSFER payment needs a card usable at the sale's store (and, when
+    // known, the cashier's department and team).
+    const storedPayments = await this.transferCardService.attachToPayments(
+      payments,
+      {
+        businessId: sale.business?.id,
+        officeId: sale.office?.id,
+        departmentId: sale.department?.id ?? cu?.departmentId,
+        teamId: sale.team?.id ?? cu?.teamId,
+      },
+      manager,
+    );
+
     await this.saleDetailService.confirmSaleDetails(
       details.map((detail) => ({ ...detail, sale })),
       cu,
@@ -670,7 +689,7 @@ export class SaleService extends BaseService<Sale> {
       customDate && canManageSales(cu) ? new Date(customDate) : new Date();
 
     await manager.getRepository(Sale).update(saleId, {
-      payments,
+      payments: storedPayments,
       totalAmount: evaluation.totalInBaseCurrency,
       totalAmountCurrency: evaluation.currency,
       effectiveDate,

@@ -7,6 +7,7 @@ import {
   ValidateNested,
   ArrayMinSize,
   IsEnum,
+  IsInt,
   IsPositive,
   Length,
 } from 'class-validator';
@@ -24,6 +25,11 @@ export class MakeSalePaymentInput {
 
   @IsEnum(PaymentMethod)
   paymentMethod: PaymentMethod;
+
+  /** Required for TRANSFER: the card the money was transferred to. */
+  @IsOptional()
+  @IsInt()
+  transferCardId?: number;
 }
 
 export class MakeSaleInput {
