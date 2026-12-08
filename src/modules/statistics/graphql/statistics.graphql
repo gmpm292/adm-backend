@@ -96,7 +96,10 @@ type SalesStatistics {
   byCategory: [StatisticsRanking!]!
   bySeller: [StatisticsRanking!]!
   topCustomers: [StatisticsRanking!]!
+  # Collected with each method, net of the change handed back.
   byPaymentMethod: [StatisticsCount!]!
+  # Refunded (partial refunds): byPaymentMethod minus this equals revenue.
+  refundedAmount: Float!
   byStatus: [StatisticsCount!]!
 
   newCustomersCount: Int!
