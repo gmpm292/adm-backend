@@ -43,6 +43,12 @@ export class Sale extends SecurityBaseEntity {
   @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
   refundedAmount?: number;
 
+  // Change handed back to the customer, in totalAmountCurrency: what the
+  // payments exceed the sale price by. Payments keep what the customer
+  // handed over; statistics subtract this from the cash collected.
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
+  changeAmount?: number;
+
   @Column({ type: 'timestamp', nullable: true })
   effectiveDate?: Date;
 

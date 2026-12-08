@@ -142,6 +142,8 @@ export class StatisticsService {
   /**
    * Detalle de ventas del periodo: totales, entregas, rankings de productos,
    * categorías, vendedores y clientes, métodos de pago y clientes nuevos.
+   * Payment methods are net of change; minus `refundedAmount` they add up
+   * to `revenue`.
    */
   public async sales(cu: JWTPayload, input: StatisticsFilterInput) {
     const scope = this.resolveScope(cu, input);
@@ -157,6 +159,7 @@ export class StatisticsService {
       bySeller,
       topCustomers,
       byPaymentMethod,
+      refundedAmount,
       byStatus,
       customerMix,
     ] = await Promise.all([
@@ -167,6 +170,7 @@ export class StatisticsService {
       this.sellerRanking(scope, period, currency),
       this.customerRanking(scope, period, currency),
       this.paymentMethods(scope, period, currency),
+      this.refundedAmount(scope, period, currency),
       this.salesByStatus(scope, period, currency),
       this.customerMix(scope, period, currency),
     ]);
@@ -180,6 +184,7 @@ export class StatisticsService {
       bySeller,
       topCustomers,
       byPaymentMethod,
+      refundedAmount,
       byStatus,
       ...customerMix,
     };
@@ -588,8 +593,10 @@ export class StatisticsService {
   }
 
   /**
-   * Lo cobrado con cada método de pago: solo los pagos hechos en la moneda
-   * informada, sin restar devoluciones.
+   * What was collected with each payment method: only payments in the
+   * reported currency, refunds not subtracted (they go in `refundedAmount`).
+   * The change handed back comes off its sale's cash or, when nothing was
+   * paid in cash, off its largest payment.
    */
   private async paymentMethods(
     scope: Scope,
@@ -599,16 +606,33 @@ export class StatisticsService {
     const params = new QueryParams();
     const paymentCurrency = params.add(currency);
     const rows = await this.query(
-      `SELECT COALESCE(payment->>'paymentMethod', 'OTHER') AS key,
-              count(*) AS count,
-              COALESCE(sum((payment->>'amount')::numeric), 0) AS amount
-         FROM sl_sales s
-        CROSS JOIN LATERAL jsonb_array_elements(
-                CASE WHEN jsonb_typeof(s.payments) = 'array'
-                     THEN s.payments ELSE '[]'::jsonb END
-              ) AS payment
-        WHERE ${this.revenueSalesSql(scope, period, currency, params)}
-          AND payment->>'currency' = ${paymentCurrency}
+      `WITH by_sale AS (
+         SELECT s.id, COALESCE(s."changeAmount", 0) AS change,
+                COALESCE(payment->>'paymentMethod', 'OTHER') AS key,
+                count(*) AS count,
+                COALESCE(sum((payment->>'amount')::numeric), 0) AS amount
+           FROM sl_sales s
+          CROSS JOIN LATERAL jsonb_array_elements(
+                  CASE WHEN jsonb_typeof(s.payments) = 'array'
+                       THEN s.payments ELSE '[]'::jsonb END
+                ) AS payment
+          WHERE ${this.revenueSalesSql(scope, period, currency, params)}
+            AND payment->>'currency' = ${paymentCurrency}
+          GROUP BY 1, 2, 3
+       ),
+       net AS (
+         SELECT key, count,
+                CASE WHEN row_number() OVER (
+                            PARTITION BY id
+                            ORDER BY (key = 'CASH') DESC, amount DESC
+                          ) = 1
+                     THEN GREATEST(amount - change, 0)
+                     ELSE amount
+                END AS amount
+           FROM by_sale
+       )
+       SELECT key, sum(count) AS count, sum(amount) AS amount
+         FROM net
         GROUP BY 1
         ORDER BY amount DESC`,
       params,
@@ -618,6 +642,22 @@ export class StatisticsService {
       count: Number(row.count),
       amount: Number(row.amount),
     }));
+  }
+
+  /** Refunded from the period's revenue sales (partial refunds). */
+  private async refundedAmount(
+    scope: Scope,
+    period: Period,
+    currency: string | null,
+  ): Promise<number> {
+    const params = new QueryParams();
+    const [row] = await this.query(
+      `SELECT COALESCE(sum(s."refundedAmount"), 0) AS amount
+         FROM sl_sales s
+        WHERE ${this.revenueSalesSql(scope, period, currency, params)}`,
+      params,
+    );
+    return Number(row.amount);
   }
 
   /**

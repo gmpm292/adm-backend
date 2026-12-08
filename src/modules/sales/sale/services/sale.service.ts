@@ -692,6 +692,7 @@ export class SaleService extends BaseService<Sale> {
       payments: storedPayments,
       totalAmount: evaluation.totalInBaseCurrency,
       totalAmountCurrency: evaluation.currency,
+      changeAmount: evaluation.changeInBaseCurrency,
       effectiveDate,
       saleStatus: SaleStatus.CONFIRMED,
       isConfirmed: true,

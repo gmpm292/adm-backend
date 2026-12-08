@@ -39,6 +39,8 @@ type Sale implements SecurityBaseEntity {
   totalAmountCurrency: String
   # Suma, en totalAmountCurrency, de lo devuelto por refundSale.
   refundedAmount: Float
+  # Change handed back to the customer, in totalAmountCurrency.
+  changeAmount: Float
   # Pagos recibidos: [{ amount, currency, paymentMethod }]
   payments: JSON
   customer: Customer
