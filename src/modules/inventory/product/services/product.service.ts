@@ -31,6 +31,9 @@ import { MaterialCostService } from '../../../payroll/material-cost/services/mat
 import { MaterialCost } from '../../../payroll/material-cost/entities/material-cost.entity';
 import { CATALOG_SCOPES } from '../../catalog-scopes';
 
+/** First key of the advisory lock taken while generating a product code. */
+const PRODUCT_CODE_LOCK = 41_001;
+
 /**
  * Productos: catálogo de toda la empresa (sin oficina, `CATALOG_SCOPES`),
  * precios por moneda y reservas de existencias para las ventas (reservar,
@@ -73,6 +76,12 @@ export class ProductService extends BaseService<Product> {
     manager?: EntityManager,
   ): Promise<Product> {
     scopes = this.scopesFor(cu, scopes);
+    // The generated code needs a transaction (see `nextCode`).
+    if (!manager) {
+      return this.productRepository.manager.transaction((txManager) =>
+        this.create(createProductInput, cu, scopes, txManager),
+      );
+    }
     // El lugar sale de la categoría: los ids del formulario se ignoran
     /* eslint-disable @typescript-eslint/no-unused-vars */
     const {
@@ -83,6 +92,8 @@ export class ProductService extends BaseService<Product> {
       officeId,
       departmentId,
       teamId,
+      code: requestedCode,
+      barcode: requestedBarcode,
       ...rest
     } = createProductInput;
     /* eslint-enable @typescript-eslint/no-unused-vars */
@@ -96,6 +107,23 @@ export class ProductService extends BaseService<Product> {
       manager,
     );
     await this.assertUniqueName(rest.name, categoryId, undefined, manager);
+
+    const productBusinessId = category.business?.id;
+    let code = this.normalizeCode(requestedCode);
+    if (code) {
+      await this.assertUniqueCode(code, productBusinessId, undefined, manager);
+    } else {
+      code = await this.nextCode(productBusinessId, manager);
+    }
+    const barcode = this.normalizeBarcode(requestedBarcode);
+    if (barcode) {
+      await this.assertUniqueBarcode(
+        barcode,
+        productBusinessId,
+        undefined,
+        manager,
+      );
+    }
 
     const unitOfMeasure = await this.unitOfMeasureService.findOne(
       unitOfMeasureId,
@@ -116,6 +144,8 @@ export class ProductService extends BaseService<Product> {
 
     const product: Product = {
       ...rest,
+      code,
+      barcode,
       category,
       unitOfMeasure,
       materialCost,
@@ -181,9 +211,13 @@ export class ProductService extends BaseService<Product> {
           `«${name}» pasa de 100 caracteres: acorta el nombre o el valor`,
         );
       }
+      // Each variant gets its own generated code and no barcode: the base
+      // product's ones would be repeated.
       const product = await this.create(
         {
           ...input.product,
+          code: undefined,
+          barcode: undefined,
           name,
           attributes: { ...attributes, [variantName]: value },
         },
@@ -315,6 +349,29 @@ export class ProductService extends BaseService<Product> {
     const data: Partial<Product> = { ...changes } as Partial<Product>;
     this.assertValidRules({ ...product, ...data });
 
+    const productBusinessId = product.business?.id;
+    if (changes.code !== undefined) {
+      const code = this.normalizeCode(changes.code);
+      if (!code) {
+        throw new BadRequestError(
+          'El código del producto no puede quedar vacío',
+        );
+      }
+      await this.assertUniqueCode(code, productBusinessId, id, manager);
+      data.code = code;
+    }
+    if (changes.barcode !== undefined) {
+      data.barcode = this.normalizeBarcode(changes.barcode);
+      if (data.barcode) {
+        await this.assertUniqueBarcode(
+          data.barcode,
+          productBusinessId,
+          id,
+          manager,
+        );
+      }
+    }
+
     if (categoryId) {
       const category = await this.categoryService.findOne(
         categoryId,
@@ -380,6 +437,98 @@ export class ProductService extends BaseService<Product> {
     const fixed = product.pricingConfig?.fixedPrices ?? [];
     if (new Set(fixed.map((p) => p.currency)).size !== fixed.length) {
       throw new BadRequestError('Hay dos precios fijos en la misma moneda');
+    }
+  }
+
+  /** Code as stored: trimmed and upper-cased; empty means "generate one". */
+  private normalizeCode(code?: string | null): string {
+    return (code ?? '').trim().toUpperCase();
+  }
+
+  /** Barcode as stored: trimmed; empty means none. */
+  private normalizeBarcode(barcode?: string | null): string | null {
+    const value = (barcode ?? '').trim();
+    return value || null;
+  }
+
+  /** Same business filter as the unique indexes (NULL business included). */
+  private sameBusiness(
+    query: ReturnType<Repository<Product>['createQueryBuilder']>,
+    businessId: number | undefined,
+  ) {
+    return businessId
+      ? query.andWhere('product."businessId" = :businessId', { businessId })
+      : query.andWhere('product."businessId" IS NULL');
+  }
+
+  /**
+   * Next free generated code of the business: P00001, P00002... Takes a
+   * transaction-wide lock so two products created at once never get the
+   * same one.
+   */
+  private async nextCode(
+    businessId: number | undefined,
+    manager: EntityManager,
+  ): Promise<string> {
+    await manager.query('SELECT pg_advisory_xact_lock($1, $2)', [
+      PRODUCT_CODE_LOCK,
+      businessId ?? 0,
+    ]);
+    const query = manager
+      .getRepository(Product)
+      .createQueryBuilder('product')
+      .withDeleted()
+      .select(`COALESCE(max(substring(product.code from 2)::int), 0)`, 'last')
+      .where(`product.code ~ '^P[0-9]{1,9}$'`);
+    const row = await this.sameBusiness(query, businessId).getRawOne<{
+      last: number | string;
+    }>();
+    const next = Number(row?.last ?? 0) + 1;
+    return `P${String(next).padStart(5, '0')}`;
+  }
+
+  /** Codes are unique within the business, deleted products included. */
+  private async assertUniqueCode(
+    code: string,
+    businessId: number | undefined,
+    exceptId: number | undefined,
+    manager?: EntityManager,
+  ): Promise<void> {
+    const repository =
+      manager?.getRepository(Product) ?? this.productRepository;
+    const query = repository
+      .createQueryBuilder('product')
+      .withDeleted()
+      .where('product.code = :code', { code });
+    if (exceptId) query.andWhere('product.id != :exceptId', { exceptId });
+    const duplicated = await this.sameBusiness(query, businessId).getOne();
+    if (duplicated) {
+      throw new ConflictError(
+        duplicated.deletedAt
+          ? `El código ${code} es del producto eliminado "${duplicated.name}"`
+          : `El código ${code} ya es de "${duplicated.name}"`,
+      );
+    }
+  }
+
+  /** A barcode belongs to one active product of the business. */
+  private async assertUniqueBarcode(
+    barcode: string,
+    businessId: number | undefined,
+    exceptId: number | undefined,
+    manager?: EntityManager,
+  ): Promise<void> {
+    const repository =
+      manager?.getRepository(Product) ?? this.productRepository;
+    const query = repository
+      .createQueryBuilder('product')
+      .where('product.barcode = :barcode', { barcode });
+    if (exceptId) query.andWhere('product.id != :exceptId', { exceptId });
+    const duplicated = await this.sameBusiness(query, businessId).getOne();
+    if (duplicated) {
+      throw new ConflictError(
+        `El código de barras ${barcode} ya es de "${duplicated.name}"`,
+      );
     }
   }
 
@@ -479,7 +628,7 @@ export class ProductService extends BaseService<Product> {
 
     const products = await super.baseFindByIds({
       ids,
-      relationsToLoad: { inventories: true, category: true },
+      relationsToLoad: { inventories: true, category: true, business: true },
       cu,
       scopes,
       manager,
@@ -501,6 +650,14 @@ export class ProductService extends BaseService<Product> {
         product.id,
         manager,
       );
+      if (product.barcode) {
+        await this.assertUniqueBarcode(
+          product.barcode,
+          product.business?.id,
+          product.id,
+          manager,
+        );
+      }
     }
 
     const restored = await super.baseRestoreDeletedMany({

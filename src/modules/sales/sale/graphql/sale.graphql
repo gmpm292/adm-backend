@@ -130,6 +130,9 @@ type SaleCatalogPrice {
 type SaleCatalogProduct {
   id: Int!
   name: String!
+  code: String!
+  # Scanned in the sale screen to add the product.
+  barcode: String
   categoryId: Int
   categoryName: String
   unit: String

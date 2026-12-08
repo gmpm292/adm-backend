@@ -6,6 +6,12 @@ export class ProductFiltersValidator extends BaseFiltersValidator {
   name: string;
 
   @IsString()
+  code: string;
+
+  @IsString()
+  barcode: string;
+
+  @IsString()
   'category.name': string;
 
   @IsNumberString()

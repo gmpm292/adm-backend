@@ -7,6 +7,7 @@ import {
   Length,
   IsArray,
   ArrayNotEmpty,
+  Matches,
   Max,
   Min,
   ValidateNested,
@@ -90,6 +91,21 @@ export class CreateProductInput extends CreateSecurityBaseInput {
   @IsString()
   @Length(1, 100)
   name: string;
+
+  // Generated when empty; letters, digits, dot, dash and underscore.
+  @IsString()
+  @IsOptional()
+  @Length(0, 30)
+  @Matches(/^[A-Za-z0-9._-]*$/, {
+    message: 'El código solo admite letras, números, punto, guion y guion bajo',
+  })
+  code?: string;
+
+  // Empty or null: no barcode.
+  @IsString()
+  @IsOptional()
+  @Length(0, 255)
+  barcode?: string | null;
 
   @IsInt()
   unitOfMeasureId: number;

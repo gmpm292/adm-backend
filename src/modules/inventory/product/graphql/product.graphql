@@ -17,6 +17,10 @@ type Product implements SecurityBaseEntity {
   team: Team
 
   name: String!
+  "Internal code, unique within the business (P00001...)"
+  code: String!
+  "Barcode or QR content of the product, for hand scanners"
+  barcode: String
   unitOfMeasure: UnitOfMeasure
   materialCost: MaterialCost
   costPrice: Float!
@@ -45,6 +49,9 @@ input CreateProductInput {
 
   categoryId: Int!
   name: String!
+  "Empty: generated automatically"
+  code: String
+  barcode: String
   unitOfMeasureId: Int!
   materialCostId: Int
   costPrice: Float!
@@ -66,6 +73,9 @@ input UpdateProductInput {
   id: Int!
   categoryId: Int
   name: String
+  code: String
+  "Empty or null removes the barcode"
+  barcode: String
   unitOfMeasureId: Int
   materialCostId: Int
   costPrice: Float

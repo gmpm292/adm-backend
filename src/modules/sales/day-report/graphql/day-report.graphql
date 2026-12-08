@@ -1,0 +1,144 @@
+# Opening and closing reports of a store: stock count per inventory and,
+# when closing sale inventories, the day's sales by payment method.
+
+enum DayReportMoment {
+  OPENING
+  CLOSING
+}
+
+enum DayReportInventoryKind {
+  SALE
+  WAREHOUSE
+}
+
+type DayReportMethodTotal {
+  amount: Float!
+  salesCount: Int!
+}
+
+type DayReportCardTotal {
+  # Null: transfers of old sales, saved without a card
+  cardId: Int
+  number: String
+  holder: String
+  bank: String
+  isFiscalAccount: Boolean
+  amount: Float!
+  salesCount: Int!
+}
+
+# Payment methods are net of change; minus refundedAmount they add up to
+# revenue. A sale paid with two methods counts in both.
+type DayReportSummary {
+  revenue: Float!
+  salesCount: Int!
+  refundedAmount: Float!
+  cash: DayReportMethodTotal!
+  transfer: DayReportMethodTotal!
+  transferCards: [DayReportCardTotal!]!
+  other: DayReportMethodTotal!
+}
+
+type DayReportLine {
+  inventoryId: Int!
+  productId: Int!
+  code: String
+  category: String
+  location: String
+  product: String!
+  unit: String
+  unitPrice: Float
+  openingStock: Int!
+  soldQuantity: Float!
+  amount: Float!
+  closingStock: Int!
+  # Opening stock in opening reports, closing stock in closing ones
+  expectedStock: Int!
+  counted: Int
+  difference: Int
+}
+
+type DayReportOffice {
+  id: Int!
+  name: String!
+}
+
+# The report computed now, before saving it
+type DayReportPreview {
+  office: DayReportOffice!
+  date: String!
+  moment: DayReportMoment!
+  inventoryKind: DayReportInventoryKind!
+  currency: String
+  currencies: [String!]!
+  summary: DayReportSummary
+  lines: [DayReportLine!]!
+  # The saved report of the same store, day, moment and kind, if any
+  savedReportId: Int
+}
+
+type DayReport implements SecurityBaseEntity {
+  id: Int!
+  createdAt: Date!
+  updatedAt: Date!
+  deletedAt: Date
+
+  createdBy: User
+  updatedBy: User
+  deletedBy: User
+
+  business: Business
+  office: Office
+  department: Department
+  team: Team
+
+  reportDate: String!
+  moment: DayReportMoment!
+  inventoryKind: DayReportInventoryKind!
+  currency: String
+  summary: DayReportSummary
+  lines: [DayReportLine!]!
+  notes: String
+}
+
+type DayReportsSummary {
+  data: [DayReport]!
+  totalCount: Int!
+}
+
+input DayReportInput {
+  # Ignored for users whose session has an office: theirs is used
+  officeId: Int
+  date: String!
+  moment: DayReportMoment!
+  inventoryKind: DayReportInventoryKind!
+  currency: String
+  utcOffsetMinutes: Int
+}
+
+input DayReportCountInput {
+  inventoryId: Int!
+  counted: Int!
+}
+
+input CreateDayReportInput {
+  officeId: Int
+  date: String!
+  moment: DayReportMoment!
+  inventoryKind: DayReportInventoryKind!
+  currency: String
+  utcOffsetMinutes: Int
+  counts: [DayReportCountInput!]
+  notes: String
+}
+
+extend type Query {
+  dayReportPreview(input: DayReportInput!): DayReportPreview!
+  dayReports(options: ListOptions): DayReportsSummary!
+  dayReport(id: Int!): DayReport
+}
+
+extend type Mutation {
+  createDayReport(input: CreateDayReportInput!): DayReport!
+  removeDayReports(ids: [Int!]!): [DayReport]!
+}
