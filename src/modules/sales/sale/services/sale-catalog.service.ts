@@ -36,6 +36,8 @@ export type SaleCatalog = {
   products: Array<{
     id: number;
     name: string;
+    code: string;
+    barcode: string | null;
     categoryId: number | null;
     categoryName: string | null;
     unit: string | null;
@@ -158,6 +160,8 @@ export class SaleCatalogService {
       catalogProducts.push({
         id: product.id as number,
         name: product.name,
+        code: product.code,
+        barcode: product.barcode ?? null,
         categoryId: product.category?.id ?? null,
         categoryName: product.category?.name ?? null,
         unit: product.unitOfMeasure?.symbol ?? null,

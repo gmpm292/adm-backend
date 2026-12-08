@@ -1,4 +1,4 @@
-import { Entity, Column, ManyToOne, OneToMany } from 'typeorm';
+import { Entity, Column, Index, ManyToOne, OneToMany } from 'typeorm';
 import { SecurityBaseEntity } from '../../../../core/entities/security-base.entity';
 import { Category } from '../../category/entities/category.entity';
 import { Inventory } from '../../inventory/entities/inventory.entity';
@@ -11,12 +11,28 @@ import { UnitOfMeasure } from '../../unit-of-measure/entities/unit-of-measure.en
  * Description: Items sold or managed in the system.
  */
 @Entity('in_products')
+// Codes are never reused within a business, not even by deleted products.
+@Index('UQ_in_products_business_code', ['business', 'code'], { unique: true })
+// A barcode identifies one active product of the business.
+@Index('UQ_in_products_business_barcode', ['business', 'barcode'], {
+  unique: true,
+  where: '"barcode" IS NOT NULL AND "deletedAt" IS NULL',
+})
 export class Product extends SecurityBaseEntity {
   @ManyToOne(() => Category, (category) => category.products)
   category: Category;
 
   @Column({ type: 'varchar', length: 100 })
   name: string;
+
+  // Internal product code, unique per business. Generated on create
+  // (P00001, P00002...) when none is given; it can be changed later.
+  @Column({ type: 'varchar', length: 30 })
+  code: string;
+
+  // Barcode or QR content printed on the product, for hand scanners.
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  barcode?: string | null;
 
   @ManyToOne(() => UnitOfMeasure, (unitOfMeasure) => unitOfMeasure.products)
   unitOfMeasure: UnitOfMeasure;
