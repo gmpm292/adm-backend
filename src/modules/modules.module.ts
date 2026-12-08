@@ -6,6 +6,7 @@ import { RoleGuardModule } from './role-guard-resource/role-guard.module';
 import { CompanyModule } from './company/company.module';
 import { InventoryGlobalModule } from './inventory/inventory-global.module';
 import { SaleModule } from './sales/sale/sale.module';
+import { DayReportModule } from './sales/day-report/day-report.module';
 import { PayrollModule } from './payroll/payroll.module';
 import { EmailModule } from './email/email.module';
 import { TelegramModule } from './telegram/telegram.module';
@@ -25,6 +26,7 @@ import { StatisticsModule } from './statistics/statistics.module';
     CompanyModule,
     InventoryGlobalModule,
     SaleModule,
+    DayReportModule,
     PayrollModule,
     EmailModule,
     TelegramModule,
