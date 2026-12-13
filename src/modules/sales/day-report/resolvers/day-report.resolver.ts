@@ -21,7 +21,14 @@ import { DayReportService } from '../services/day-report.service';
 export class DayReportResolver {
   constructor(private readonly dayReportService: DayReportService) {}
 
-  @Roles(Role.SUPER, Role.PRINCIPAL, Role.ADMIN, Role.MANAGER, Role.SUPERVISOR)
+  @Roles(
+    Role.SUPER,
+    Role.PRINCIPAL,
+    Role.ADMIN,
+    Role.MANAGER,
+    Role.SUPERVISOR,
+    Role.AGENT,
+  )
   @UseGuards(AccessTokenAuthGuard, RoleGuard)
   @Query('dayReportPreview')
   async preview(
@@ -31,7 +38,14 @@ export class DayReportResolver {
     return this.dayReportService.preview(user, input);
   }
 
-  @Roles(Role.SUPER, Role.PRINCIPAL, Role.ADMIN, Role.MANAGER, Role.SUPERVISOR)
+  @Roles(
+    Role.SUPER,
+    Role.PRINCIPAL,
+    Role.ADMIN,
+    Role.MANAGER,
+    Role.SUPERVISOR,
+    Role.AGENT,
+  )
   @UseGuards(AccessTokenAuthGuard, RoleGuard)
   @Query('dayReports')
   async findAll(
@@ -42,14 +56,28 @@ export class DayReportResolver {
     return this.dayReportService.find(options, user);
   }
 
-  @Roles(Role.SUPER, Role.PRINCIPAL, Role.ADMIN, Role.MANAGER, Role.SUPERVISOR)
+  @Roles(
+    Role.SUPER,
+    Role.PRINCIPAL,
+    Role.ADMIN,
+    Role.MANAGER,
+    Role.SUPERVISOR,
+    Role.AGENT,
+  )
   @UseGuards(AccessTokenAuthGuard, RoleGuard)
   @Query('dayReport')
   async findOne(@CurrentUser() user: JWTPayload, @Args('id') id: number) {
     return this.dayReportService.findOne(id, user);
   }
 
-  @Roles(Role.SUPER, Role.PRINCIPAL, Role.ADMIN, Role.MANAGER, Role.SUPERVISOR)
+  @Roles(
+    Role.SUPER,
+    Role.PRINCIPAL,
+    Role.ADMIN,
+    Role.MANAGER,
+    Role.SUPERVISOR,
+    Role.AGENT,
+  )
   @UseGuards(AccessTokenAuthGuard, RoleGuard)
   @Mutation('createDayReport')
   async create(
