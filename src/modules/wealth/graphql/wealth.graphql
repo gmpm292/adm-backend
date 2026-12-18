@@ -26,7 +26,14 @@ input WealthHistoryInput {
   granularity: WealthGranularity
 }
 
-type WealthPlace {
+# Empresa y oficina son tipos distintos: con el mismo id no deben
+# confundirse en la caché del cliente.
+type WealthBusiness {
+  id: Int!
+  name: String!
+}
+
+type WealthOffice {
   id: Int!
   name: String!
 }
@@ -50,9 +57,9 @@ type WealthValue {
 }
 
 type WealthOfficeValue {
-  business: WealthPlace!
+  business: WealthBusiness!
   "Nula: inventarios del negocio sin oficina"
-  office: WealthPlace
+  office: WealthOffice
   value: WealthValue!
 }
 
@@ -114,9 +121,10 @@ extend type Query {
 
 extend type Mutation {
   """
-  Reconstruye las fotos que faltan entre dos días ya cerrados (como máximo
-  366), con las existencias de cada día y los precios y tasas de hoy. Quedan
-  marcadas como estimadas. Devuelve cuántas fotos creó.
+  Reconstruye las fotos que faltan entre dos días (como máximo 366), con las
+  existencias de cada día y los precios y tasas de hoy. Quedan marcadas como
+  estimadas. Un final posterior al último día cerrado se toma como ese día.
+  Devuelve cuántas fotos creó.
   """
   generateWealthSnapshots(dateFrom: String!, dateTo: String!): Int!
 }

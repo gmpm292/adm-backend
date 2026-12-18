@@ -352,7 +352,8 @@ export class WealthService {
 
   /**
    * Reconstruye las fotos que faltan entre dos días ya cerrados, con las
-   * existencias de cada día y los precios y tasas de hoy (estimadas).
+   * existencias de cada día y los precios y tasas de hoy (estimadas). Un
+   * final posterior a ayer (calendario del negocio) se toma como ayer.
    */
   async generateSnapshots(dateFrom: string, dateTo: string): Promise<number> {
     if (!isCalendarDate(dateFrom) || !isCalendarDate(dateTo)) {
@@ -361,12 +362,14 @@ export class WealthService {
     if (dateFrom > dateTo) {
       throw new BadRequestError('La fecha inicial es posterior a la final');
     }
+    // Solo días ya cerrados: el navegador puede ir por delante del negocio.
     const yesterday = addDays(calendarDayIn(await this.timeZone()), -1);
-    if (dateTo > yesterday) {
+    if (dateFrom > yesterday) {
       throw new BadRequestError(
         `Solo se reconstruyen días ya cerrados: hasta el ${yesterday}`,
       );
     }
+    if (dateTo > yesterday) dateTo = yesterday;
     const days =
       (Date.parse(`${dateTo}T00:00:00Z`) -
         Date.parse(`${dateFrom}T00:00:00Z`)) /
