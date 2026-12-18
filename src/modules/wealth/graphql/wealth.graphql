@@ -1,0 +1,122 @@
+# Patrimonio: capital invertido en inventario y su crecimiento.
+# Los importes van en USD (moneda de referencia) y, para comparar, en CUP.
+
+"Período de cada punto de la evolución: el último cierre de cada día, semana o mes"
+enum WealthGranularity {
+  DAY
+  WEEK
+  MONTH
+}
+
+input WealthFilterInput {
+  "Sin negocio: todos"
+  businessId: Int
+  "Sin oficina: todas las del negocio"
+  officeId: Int
+}
+
+input WealthHistoryInput {
+  businessId: Int
+  officeId: Int
+  "Primer día (YYYY-MM-DD), calendario del negocio"
+  dateFrom: String!
+  "Último día (YYYY-MM-DD), incluido"
+  dateTo: String!
+  "Por defecto DAY"
+  granularity: WealthGranularity
+}
+
+type WealthPlace {
+  id: Int!
+  name: String!
+}
+
+"Inventario valorado"
+type WealthValue {
+  "Existencias × precio de costo"
+  costUsd: Float!
+  "Existencias × precio de venta"
+  saleUsd: Float!
+  "saleUsd − costUsd: lo que se ganaría vendiéndolo todo"
+  marginUsd: Float!
+  costCup: Float!
+  saleCup: Float!
+  marginCup: Float!
+  units: Float!
+  "Productos distintos con existencias"
+  products: Int!
+  "Productos con existencias sin valorar: su moneda no tiene tasa de cambio"
+  unpricedProducts: Int!
+}
+
+type WealthOfficeValue {
+  business: WealthPlace!
+  "Nula: inventarios del negocio sin oficina"
+  office: WealthPlace
+  value: WealthValue!
+}
+
+type WealthCurrent {
+  "Cuántos CUP vale un USD (tabla de monedas)"
+  usdRateToCup: Float!
+  total: WealthValue!
+  offices: [WealthOfficeValue!]!
+  computedAt: Date!
+}
+
+type WealthPoint {
+  "Día del cierre (YYYY-MM-DD)"
+  date: String!
+  costUsd: Float!
+  saleUsd: Float!
+  marginUsd: Float!
+  costCup: Float!
+  saleCup: Float!
+  usdRateToCup: Float!
+  "Alguna de las fotos del punto se reconstruyó después, no se tomó al cierre"
+  estimated: Boolean!
+}
+
+"Cambio entre el primer y el último punto"
+type WealthChange {
+  start: Float!
+  end: Float!
+  change: Float!
+  "En %; nulo si el inicio es 0"
+  changePercent: Float
+  "Tasa anual compuesta en %; solo con 90 días o más entre los puntos"
+  annualizedPercent: Float
+}
+
+type WealthGrowth {
+  startDate: String!
+  endDate: String!
+  days: Int!
+  cost: WealthChange!
+  sale: WealthChange!
+  margin: WealthChange!
+  "Valor al costo en CUP: comparado con cost muestra cuánto es solo devaluación"
+  costCup: WealthChange!
+}
+
+type WealthHistory {
+  points: [WealthPoint!]!
+  "Nulo sin puntos"
+  growth: WealthGrowth
+}
+
+extend type Query {
+  "Valor del inventario ahora mismo"
+  wealthCurrent(input: WealthFilterInput): WealthCurrent!
+  "Evolución según las fotos diarias"
+  wealthHistory(input: WealthHistoryInput!): WealthHistory!
+}
+
+extend type Mutation {
+  """
+  Reconstruye las fotos que faltan entre dos días ya cerrados (como máximo
+  366), con las existencias de cada día y los precios y tasas de hoy. Quedan
+  marcadas como estimadas. Devuelve cuántas fotos creó.
+  """
+  generateWealthSnapshots(dateFrom: String!, dateTo: String!): Int!
+}

@@ -54,6 +54,26 @@ export class TaskSchedulerService implements OnModuleInit {
         isActive: true,
         isDefault: true,
       },
+      {
+        name: 'Guardar los cierres del día',
+        description:
+          'Guarda en Apertura y cierre el cierre del día anterior de cada tienda que no lo guardó a mano',
+        handlerType: 'SAVE_DAY_CLOSINGS',
+        // 05:15 UTC = 00:15-01:15 en Cuba: el día local ya terminó
+        cronExpression: '15 5 * * *',
+        isActive: true,
+        isDefault: true,
+      },
+      {
+        name: 'Foto diaria del patrimonio',
+        description:
+          'Guarda el valor del inventario de cada oficina al cierre del día anterior',
+        handlerType: 'TAKE_WEALTH_SNAPSHOTS',
+        // 05:30 UTC = 00:30-01:30 en Cuba
+        cronExpression: '30 5 * * *',
+        isActive: true,
+        isDefault: true,
+      },
     ];
 
     // Obtener todas las tareas existentes en la base de datos
