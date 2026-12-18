@@ -88,6 +88,9 @@ export class EnvironmentVariables {
   //Logs
   DAYS_TO_PRESERVE_LOGS: string;
 
+  // Zona horaria del negocio
+  BUSINESS_TIME_ZONE: string;
+
   // Email
   //// Configuración básica
   EMAIL_PROVIDER: string;

@@ -10,6 +10,8 @@ import { WorkerModule } from '../payroll/worker/worker.module';
 import { AttendanceGeneratorService } from './handlers/attendance-generator.service';
 import { WorkScheduleGeneratorService } from './handlers/work-schedule-generator.service';
 import { WorkScheduleModule } from '../payroll/work-schedule/work-schedule.module';
+import { DayReportModule } from '../sales/day-report/day-report.module';
+import { WealthModule } from '../wealth/wealth.module';
 
 @Module({
   imports: [
@@ -18,6 +20,8 @@ import { WorkScheduleModule } from '../payroll/work-schedule/work-schedule.modul
     forwardRef(() => AttendanceModule),
     forwardRef(() => WorkerModule),
     forwardRef(() => WorkScheduleModule),
+    DayReportModule,
+    WealthModule,
   ],
   providers: [
     TaskSchedulerService,

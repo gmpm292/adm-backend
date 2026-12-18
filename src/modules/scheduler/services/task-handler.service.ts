@@ -3,6 +3,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ScheduledTask } from '../entities/scheduled-task.entity';
 import { AttendanceGeneratorService } from '../handlers/attendance-generator.service';
 import { WorkScheduleGeneratorService } from '../handlers/work-schedule-generator.service';
+import { DayReportAutoCloseService } from '../../sales/day-report/services/day-report-auto-close.service';
+import { WealthService } from '../../wealth/services/wealth.service';
 
 /**
  * Asocia cada `handlerType` de una tarea programada con el código que la
@@ -16,6 +18,8 @@ export class TaskHandlerService {
   constructor(
     private readonly attendanceGeneratorService: AttendanceGeneratorService,
     private workScheduleGeneratorService: WorkScheduleGeneratorService,
+    private readonly dayReportAutoCloseService: DayReportAutoCloseService,
+    private readonly wealthService: WealthService,
   ) {
     this.registerHandlers();
   }
@@ -28,6 +32,11 @@ export class TaskHandlerService {
     this.taskHandlers.set(
       'GENERATE_DAILY_ATTENDANCES',
       this.generateDailyAttendances.bind(this),
+    );
+    this.taskHandlers.set('SAVE_DAY_CLOSINGS', this.saveDayClosings.bind(this));
+    this.taskHandlers.set(
+      'TAKE_WEALTH_SNAPSHOTS',
+      this.takeWealthSnapshots.bind(this),
     );
   }
 
@@ -60,5 +69,13 @@ export class TaskHandlerService {
 
   private async generateDailyAttendances() {
     return this.attendanceGeneratorService.generateDailyAttendancesWithChecks();
+  }
+
+  private async saveDayClosings() {
+    await this.dayReportAutoCloseService.closeYesterday();
+  }
+
+  private async takeWealthSnapshots() {
+    await this.wealthService.takeYesterdaySnapshots();
   }
 }

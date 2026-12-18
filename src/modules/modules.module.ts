@@ -15,6 +15,7 @@ import { TaskSchedulerModule } from './scheduler/scheduler.module';
 import { QZTrayModule } from './qz-tray/qz-tray.module';
 import { ScopedAccessModule } from './scoped-access/scoped-access.module';
 import { StatisticsModule } from './statistics/statistics.module';
+import { WealthModule } from './wealth/wealth.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { StatisticsModule } from './statistics/statistics.module';
     TaskSchedulerModule,
     QZTrayModule,
     StatisticsModule,
+    WealthModule,
   ],
   providers: [],
 })

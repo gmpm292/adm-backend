@@ -71,6 +71,18 @@ export const backendConfigurations: Array<Config> = [
 
   {
     category: ConfigCategory.SYSTEM,
+    group: 'Zona horaria',
+    description:
+      'Zona horaria del negocio (IANA, ej. America/Havana): marca cuándo empieza y termina el día en los cierres y fotos de patrimonio automáticos',
+    values: {
+      BUSINESS_TIME_ZONE: 'America/Havana',
+    },
+    configVisibility: ConfigVisibility.PRIVATE,
+    configStatus: ConfigStatus.ENABLED,
+  },
+
+  {
+    category: ConfigCategory.SYSTEM,
     group: 'Logs',
     description: 'Cuántos días se guardan los registros',
     values: {
