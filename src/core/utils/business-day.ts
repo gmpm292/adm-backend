@@ -72,3 +72,11 @@ export function offsetAtEndOfDay(timeZone: string, date: string): number {
     new Date(roughEnd.getTime() - offset * 60 * 1000 - 60 * 1000),
   );
 }
+
+/** Instante en que termina ese día (medianoche del día siguiente) en la zona. */
+export function endOfDayInstant(timeZone: string, date: string): Date {
+  return new Date(
+    Date.parse(`${addDays(date, 1)}T00:00:00Z`) -
+      offsetAtEndOfDay(timeZone, date) * 60 * 1000,
+  );
+}

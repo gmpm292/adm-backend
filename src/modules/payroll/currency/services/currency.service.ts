@@ -5,6 +5,7 @@ import { CreateCurrencyInput } from '../dto/create-currency.input';
 import { UpdateCurrencyInput } from '../dto/update-currency.input';
 import { BaseService } from '../../../../core/services/base.service';
 import { Currency } from '../entities/currency.entity';
+import { CurrencyRate } from '../entities/currency-rate.entity';
 import {
   ListOptions,
   ListSummary,
@@ -62,7 +63,60 @@ export class CurrencyService extends BaseService<Currency> {
       isActive: createCurrencyInput.isActive ?? true,
     } as Currency;
 
-    return super.baseCreate({ data: currency, cu, scopes, manager });
+    const created = await super.baseCreate({
+      data: currency,
+      cu,
+      scopes,
+      manager,
+    });
+    await this.recordRate(created, manager);
+    return created;
+  }
+
+  /** Guarda la tasa actual de la moneda en el historial (`ratesOn`). */
+  private async recordRate(currency: Currency, manager?: EntityManager) {
+    const repository = (
+      manager ?? this.currencyRepository.manager
+    ).getRepository(CurrencyRate);
+    await repository.save(
+      repository.create({
+        currency: { id: currency.id } as Currency,
+        code: currency.code,
+        exchangeRateToCUP: Number(currency.exchangeRateToCUP),
+        validFrom: new Date(),
+      }),
+    );
+  }
+
+  /**
+   * Tasa de cada moneda (cuántos CUP vale) en el instante `at`: la última
+   * fijada antes. Las monedas sin historial anterior usan la tasa actual.
+   * CUP vale siempre 1.
+   */
+  async ratesOn(
+    at: Date,
+    manager?: EntityManager,
+  ): Promise<Map<string, number>> {
+    const rows: Array<{ code: string; rate: string }> = await (
+      manager ?? this.currencyRepository.manager
+    ).query(
+      `SELECT c.code,
+              COALESCE(
+                (SELECT r."exchangeRateToCUP" FROM py_currency_rates r
+                  WHERE r."currencyId" = c.id AND r."deletedAt" IS NULL
+                    AND r."validFrom" < $1
+                  ORDER BY r."validFrom" DESC, r.id DESC
+                  LIMIT 1),
+                c."exchangeRateToCUP") AS rate
+         FROM py_currencies c
+        WHERE c."deletedAt" IS NULL`,
+      [at],
+    );
+    const rates = new Map(
+      rows.map((row) => [row.code.toUpperCase(), Number(row.rate)]),
+    );
+    rates.set(BASE_CURRENCY, 1);
+    return rates;
   }
 
   async find(
@@ -162,6 +216,12 @@ export class CurrencyService extends BaseService<Currency> {
       manager,
     });
     this.exchangeRateCache.clear();
+    if (
+      exchangeRateToCUP !== undefined &&
+      Number(exchangeRateToCUP) !== Number(current.exchangeRateToCUP)
+    ) {
+      await this.recordRate(updated, manager);
+    }
     return updated;
   }
 

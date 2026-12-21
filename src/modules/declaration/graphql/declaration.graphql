@@ -1,0 +1,334 @@
+# Declaración fiscal: qué parte de las ventas del día se declara (en CUP),
+# su configuración por tienda y la reposición de lo no declarado.
+
+type DeclarationOffice {
+  id: Int!
+  name: String!
+}
+
+# ----------------------------------------------------------------------------
+# Configuración
+# ----------------------------------------------------------------------------
+
+type DeclarationCardOption {
+  id: Int!
+  number: String!
+  holder: String!
+  bank: String!
+  # Marca de la tarjeta («cuenta fiscal»); solo orienta al elegir
+  isFiscalAccount: Boolean!
+  isActive: Boolean!
+  # Elegida como fiscal en esta tienda
+  selected: Boolean!
+}
+
+type DeclarationInventoryOption {
+  inventoryId: Int!
+  productId: Int!
+  product: String!
+  code: String
+  location: String
+  currentStock: Int!
+  participates: Boolean!
+  replenishable: Boolean!
+}
+
+type DeclarationSettingsView {
+  office: DeclarationOffice!
+  # Falso mientras no se guarde: los valores son los de por defecto
+  saved: Boolean!
+  enabled: Boolean!
+  percentage: Float!
+  # Primer día que se declara; antes no cuenta para reponer ni compensar
+  startDate: String!
+  # Tarjetas que la tienda puede usar para cobrar
+  cards: [DeclarationCardOption!]!
+  # Inventarios de venta de la tienda
+  inventories: [DeclarationInventoryOption!]!
+}
+
+input SaveDeclarationSettingsInput {
+  # Se ignora si la sesión tiene tienda: se usa la suya
+  officeId: Int
+  enabled: Boolean!
+  percentage: Float!
+  startDate: String!
+  fiscalCardIds: [Int!]!
+  excludedInventoryIds: [Int!]!
+  nonReplenishableInventoryIds: [Int!]!
+}
+
+# ----------------------------------------------------------------------------
+# Declaración
+# ----------------------------------------------------------------------------
+
+enum DeclaredSaleKind {
+  FISCAL
+  CASH
+}
+
+enum DeclaredLineReason {
+  FISCAL
+  SUBSTITUTE
+  NON_REPLENISHABLE
+  FILL
+  MANUAL
+}
+
+enum DeclarationAlertCode {
+  FISCAL_OVER_TARGET
+  OVER_TARGET
+  TARGET_NOT_REACHED
+  NO_SUBSTITUTE
+  MISSING_RATE
+}
+
+type DeclarationAlert {
+  code: DeclarationAlertCode!
+  message: String!
+  saleId: Int
+}
+
+type DeclarationRate {
+  currency: String!
+  rate: Float!
+}
+
+# Importes en CUP
+type DeclaredLine {
+  # Venta de la que salen las unidades (otra, si es un sustituto)
+  saleId: Int!
+  detailId: Int!
+  productId: Int!
+  product: String!
+  code: String
+  inventoryId: Int
+  quantity: Float!
+  unitPrice: Float!
+  amount: Float!
+  reason: DeclaredLineReason!
+}
+
+# Línea de una venta fiscal cambiada por otros productos
+type ReplacedLine {
+  detailId: Int!
+  productId: Int!
+  product: String!
+  code: String
+  inventoryId: Int
+  quantity: Float!
+  amount: Float!
+}
+
+type DeclaredCardAmount {
+  cardId: Int!
+  number: String
+  holder: String
+  bank: String
+  amount: Float!
+}
+
+type DeclaredSale {
+  saleId: Int!
+  invoiceNumber: String
+  soldAt: Date!
+  kind: DeclaredSaleKind!
+  currency: String!
+  rate: Float!
+  # Lo cobrado de verdad, en CUP
+  saleAmount: Float!
+  amount: Float!
+  fiscalAmount: Float!
+  cashAmount: Float!
+  fiscalCards: [DeclaredCardAmount!]!
+  partial: Boolean!
+  lines: [DeclaredLine!]!
+  replacedLines: [ReplacedLine!]!
+}
+
+type DeclarationInventoryLine {
+  inventoryId: Int!
+  productId: Int!
+  product: String!
+  code: String
+  soldQuantity: Float!
+  declaredQuantity: Float!
+  replenishable: Boolean!
+}
+
+type UndeclaredSale {
+  saleId: Int!
+  invoiceNumber: String
+  soldAt: Date!
+  # En CUP
+  amount: Float!
+  paymentMethods: [String!]!
+}
+
+type DeclarationPreview {
+  office: DeclarationOffice!
+  date: String!
+  percentage: Float!
+  fiscalCardIds: [Int!]!
+  totalSales: Float!
+  dayTarget: Float!
+  carry: Float!
+  target: Float!
+  declaredAmount: Float!
+  fiscalAmount: Float!
+  cashAmount: Float!
+  rates: [DeclarationRate!]!
+  alerts: [DeclarationAlert!]!
+  sales: [DeclaredSale!]!
+  inventories: [DeclarationInventoryLine!]!
+  undeclaredSales: [UndeclaredSale!]!
+  # La declaración guardada de la misma tienda y día, si hay
+  savedDeclarationId: Int
+}
+
+type Declaration implements SecurityBaseEntity {
+  id: Int!
+  createdAt: Date!
+  updatedAt: Date!
+  deletedAt: Date
+
+  createdBy: User
+  updatedBy: User
+  deletedBy: User
+
+  business: Business
+  office: Office
+  department: Department
+  team: Team
+
+  declarationDate: String!
+  percentage: Float!
+  totalSales: Float!
+  dayTarget: Float!
+  carry: Float!
+  target: Float!
+  declaredAmount: Float!
+  fiscalAmount: Float!
+  cashAmount: Float!
+  rates: [DeclarationRate!]!
+  alerts: [DeclarationAlert!]!
+  sales: [DeclaredSale!]!
+  inventories: [DeclarationInventoryLine!]!
+  isAutomatic: Boolean!
+  notes: String
+}
+
+type DeclarationsSummary {
+  data: [Declaration]!
+  totalCount: Int!
+}
+
+input DeclarationInput {
+  officeId: Int
+  date: String!
+  # Ventas que se declaran sí o sí (como efectivo)
+  includedSaleIds: [Int!]
+  # Ventas que no se usan para llegar al objetivo
+  excludedSaleIds: [Int!]
+}
+
+input CreateDeclarationInput {
+  officeId: Int
+  date: String!
+  includedSaleIds: [Int!]
+  excludedSaleIds: [Int!]
+  notes: String
+}
+
+# ----------------------------------------------------------------------------
+# Reposición
+# ----------------------------------------------------------------------------
+
+type ReplenishmentWarehouse {
+  inventoryId: Int!
+  location: String
+  currentStock: Int!
+}
+
+type ReplenishmentLine {
+  inventoryId: Int!
+  productId: Int!
+  product: String!
+  code: String
+  location: String
+  replenishable: Boolean!
+  saleStock: Int!
+  soldQuantity: Float!
+  declaredQuantity: Float!
+  # Vendido y no declarado
+  undeclaredQuantity: Float!
+  replenishedQuantity: Float!
+  # Lo que falta por entrar al almacén
+  pendingQuantity: Float!
+  warehouseStock: Int!
+  # Existencia del almacén con lo pendiente repuesto
+  targetWarehouseStock: Float!
+  warehouses: [ReplenishmentWarehouse!]!
+}
+
+type ReplenishmentStatus {
+  office: DeclarationOffice!
+  startDate: String!
+  declarationsCount: Int!
+  lastDeclarationDate: String
+  lines: [ReplenishmentLine!]!
+}
+
+type Replenishment implements SecurityBaseEntity {
+  id: Int!
+  createdAt: Date!
+  updatedAt: Date!
+  deletedAt: Date
+
+  createdBy: User
+  updatedBy: User
+  deletedBy: User
+
+  business: Business
+  office: Office
+  department: Department
+  team: Team
+
+  inventory: Inventory!
+  warehouseInventory: Inventory!
+  movement: InventoryMovement
+  quantity: Int!
+  notes: String
+}
+
+type ReplenishmentsSummary {
+  data: [Replenishment]!
+  totalCount: Int!
+}
+
+input CreateReplenishmentInput {
+  # Inventario de venta al que corresponde
+  inventoryId: Int!
+  # Almacén del mismo producto y tienda donde entra
+  warehouseInventoryId: Int!
+  quantity: Int!
+  notes: String
+}
+
+extend type Query {
+  declarationSettings(officeId: Int): DeclarationSettingsView!
+  declarationPreview(input: DeclarationInput!): DeclarationPreview!
+  declarations(options: ListOptions): DeclarationsSummary!
+  declaration(id: Int!): Declaration
+  replenishmentStatus(officeId: Int): ReplenishmentStatus!
+  replenishments(options: ListOptions): ReplenishmentsSummary!
+}
+
+extend type Mutation {
+  saveDeclarationSettings(
+    input: SaveDeclarationSettingsInput!
+  ): DeclarationSettingsView!
+  createDeclaration(input: CreateDeclarationInput!): Declaration!
+  removeDeclarations(ids: [Int!]!): [Declaration]!
+  createReplenishment(input: CreateReplenishmentInput!): Replenishment!
+}

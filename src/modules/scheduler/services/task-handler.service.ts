@@ -5,6 +5,7 @@ import { AttendanceGeneratorService } from '../handlers/attendance-generator.ser
 import { WorkScheduleGeneratorService } from '../handlers/work-schedule-generator.service';
 import { DayReportAutoCloseService } from '../../sales/day-report/services/day-report-auto-close.service';
 import { WealthService } from '../../wealth/services/wealth.service';
+import { DeclarationAutoService } from '../../declaration/services/declaration-auto.service';
 
 /**
  * Asocia cada `handlerType` de una tarea programada con el código que la
@@ -20,6 +21,7 @@ export class TaskHandlerService {
     private workScheduleGeneratorService: WorkScheduleGeneratorService,
     private readonly dayReportAutoCloseService: DayReportAutoCloseService,
     private readonly wealthService: WealthService,
+    private readonly declarationAutoService: DeclarationAutoService,
   ) {
     this.registerHandlers();
   }
@@ -37,6 +39,10 @@ export class TaskHandlerService {
     this.taskHandlers.set(
       'TAKE_WEALTH_SNAPSHOTS',
       this.takeWealthSnapshots.bind(this),
+    );
+    this.taskHandlers.set(
+      'SAVE_DAY_DECLARATIONS',
+      this.saveDayDeclarations.bind(this),
     );
   }
 
@@ -77,5 +83,9 @@ export class TaskHandlerService {
 
   private async takeWealthSnapshots() {
     await this.wealthService.takeYesterdaySnapshots();
+  }
+
+  private async saveDayDeclarations() {
+    await this.declarationAutoService.declareYesterday();
   }
 }

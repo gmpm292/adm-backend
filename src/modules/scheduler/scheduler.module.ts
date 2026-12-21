@@ -12,6 +12,7 @@ import { WorkScheduleGeneratorService } from './handlers/work-schedule-generator
 import { WorkScheduleModule } from '../payroll/work-schedule/work-schedule.module';
 import { DayReportModule } from '../sales/day-report/day-report.module';
 import { WealthModule } from '../wealth/wealth.module';
+import { DeclarationModule } from '../declaration/declaration.module';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { WealthModule } from '../wealth/wealth.module';
     forwardRef(() => WorkScheduleModule),
     DayReportModule,
     WealthModule,
+    DeclarationModule,
   ],
   providers: [
     TaskSchedulerService,

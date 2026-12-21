@@ -21,11 +21,13 @@ import { DayReportService } from './day-report.service';
 type Row = Record<string, any>;
 
 export const AUTO_CLOSE_NOTE = 'Cierre guardado automáticamente';
+export const AUTO_OPEN_NOTE = 'Apertura guardada automáticamente';
 
 /**
- * Guarda el cierre del día de cada tienda que no lo guardó a mano (tarea
- * programada `SAVE_DAY_CLOSINGS`). Es el mismo cierre que se guarda desde
- * Apertura y cierre, sin unidades contadas y en la moneda más usada.
+ * Guarda la apertura y el cierre del día de cada tienda que no los guardó a
+ * mano (tarea programada `SAVE_DAY_CLOSINGS`). Son los mismos reportes que
+ * se guardan desde Apertura y cierre, sin unidades contadas y en la moneda
+ * más usada.
  */
 @Injectable()
 export class DayReportAutoCloseService {
@@ -48,11 +50,25 @@ export class DayReportAutoCloseService {
   }
 
   /**
-   * Guarda los cierres que faltan de `date`: de inventarios de venta y de
-   * almacenes, en cada tienda que tenga inventarios de ese tipo. Un fallo en
-   * una tienda se registra y no detiene las demás. Devuelve cuántos guardó.
+   * Guarda las aperturas y los cierres que faltan de `date`: de inventarios
+   * de venta y de almacenes, en cada tienda que tenga inventarios de ese
+   * tipo. Un fallo en una tienda se registra y no detiene las demás.
+   * Devuelve cuántos guardó.
    */
   async closeDay(date: string, timeZone: string): Promise<number> {
+    let saved = 0;
+    for (const moment of [DayReportMoment.OPENING, DayReportMoment.CLOSING]) {
+      saved += await this.saveMissing(date, timeZone, moment);
+    }
+    return saved;
+  }
+
+  private async saveMissing(
+    date: string,
+    timeZone: string,
+    moment: DayReportMoment,
+  ): Promise<number> {
+    const isClosing = moment === DayReportMoment.CLOSING;
     const systemUser = this.utils.getSystemUser();
     const cu = {
       sub: systemUser.id as number,
@@ -76,7 +92,7 @@ export class DayReportAutoCloseService {
         ORDER BY 2, 3 DESC`,
       [
         date,
-        DayReportMoment.CLOSING,
+        moment,
         DayReportInventoryKind.SALE,
         DayReportInventoryKind.WAREHOUSE,
       ],
@@ -92,22 +108,22 @@ export class DayReportAutoCloseService {
           {
             officeId: Number(row.officeId),
             date,
-            moment: DayReportMoment.CLOSING,
+            moment,
             inventoryKind,
             utcOffsetMinutes,
-            notes: AUTO_CLOSE_NOTE,
+            notes: isClosing ? AUTO_CLOSE_NOTE : AUTO_OPEN_NOTE,
           },
           cu,
         );
         saved++;
       } catch (error) {
         this.logger.error(
-          `No se guardó el cierre (${inventoryKind}) del ${date} de ${row.officeName}: ${error instanceof Error ? error.message : String(error)}`,
+          `No se guardó ${isClosing ? 'el cierre' : 'la apertura'} (${inventoryKind}) del ${date} de ${row.officeName}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
     this.logger.log(
-      `Cierres automáticos del ${date}: ${saved} de ${pending.length} pendientes`,
+      `${isClosing ? 'Cierres automáticos' : 'Aperturas automáticas'} del ${date}: ${saved} de ${pending.length} pendientes`,
     );
     return saved;
   }
