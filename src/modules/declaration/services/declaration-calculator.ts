@@ -80,6 +80,7 @@ const toCents = (amount: number) => Math.round(amount * 100);
 const fromCents = (cents: number) => Math.round(cents) / 100;
 const money = (cents: number) =>
   fromCents(cents).toLocaleString('es', {
+    useGrouping: 'always',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
