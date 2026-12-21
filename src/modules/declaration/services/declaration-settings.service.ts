@@ -7,13 +7,17 @@ import { Role } from '../../../core/enums/role.enum';
 import { BadRequestError } from '../../../core/errors/appErrors/BadRequestError.error';
 import { NotFoundError } from '../../../core/errors/appErrors/NotFoundError.error';
 import {
+  addDays,
   calendarDayIn,
   resolveTimeZone,
 } from '../../../core/utils/business-day';
 import { JWTPayload } from '../../auth/dto/jwt-payload.dto';
 import { Office } from '../../company/office/entities/co_office.entity';
 import { User } from '../../users/entities/user.entity';
-import { SaveDeclarationSettingsInput } from '../dto/declaration.input';
+import {
+  LockDeclarationsInput,
+  SaveDeclarationSettingsInput,
+} from '../dto/declaration.input';
 import { DeclarationSettings } from '../entities/declaration-settings.entity';
 
 type Row = Record<string, any>;
@@ -46,9 +50,26 @@ export type DeclarationSettingsView = {
   enabled: boolean;
   percentage: number;
   startDate: string;
+  /** Hasta qué día (incluido) están bloqueadas las declaraciones. */
+  lockedUntil: string | null;
+  lockedAt: Date | null;
+  lockedBy: { id: number; name: string } | null;
   cards: DeclarationCardOption[];
   inventories: DeclarationInventoryOption[];
 };
+
+/** Error si `date` está en el periodo bloqueado de la tienda. */
+export function assertUnlocked(
+  settings: Pick<DeclarationSettings, 'lockedUntil'> | null | undefined,
+  date: string,
+  action = 'cambiar',
+): void {
+  if (settings?.lockedUntil && date <= settings.lockedUntil) {
+    throw new BadRequestError(
+      `Las declaraciones hasta el ${settings.lockedUntil} están bloqueadas: no se pueden ${action}`,
+    );
+  }
+}
 
 /**
  * Configuración de la declaración por tienda. Las tarjetas que se ofrecen
@@ -99,9 +120,10 @@ export class DeclarationSettingsService {
     officeId: number,
     manager: EntityManager = this.settingsRepository.manager,
   ): Promise<DeclarationSettings | null> {
-    return manager
-      .getRepository(DeclarationSettings)
-      .findOne({ where: { office: { id: officeId } } });
+    return manager.getRepository(DeclarationSettings).findOne({
+      where: { office: { id: officeId } },
+      relations: { lockedBy: true },
+    });
   }
 
   async get(
@@ -137,6 +159,18 @@ export class DeclarationSettingsService {
       enabled: settings?.enabled ?? false,
       percentage: settings?.percentage ?? 0,
       startDate: settings?.startDate ?? calendarDayIn(await this.timeZone()),
+      lockedUntil: settings?.lockedUntil ?? null,
+      lockedAt: settings?.lockedAt ?? null,
+      lockedBy: settings?.lockedBy
+        ? {
+            id: settings.lockedBy.id as number,
+            name:
+              settings.lockedBy.fullName ||
+              [settings.lockedBy.name, settings.lockedBy.lastName]
+                .filter(Boolean)
+                .join(' '),
+          }
+        : null,
       cards: cards.map((card) => ({
         id: Number(card.id),
         number: card.number,
@@ -219,8 +253,21 @@ export class DeclarationSettingsService {
       }
 
       const repository = manager.getRepository(DeclarationSettings);
+      const current = await this.settingsOf(office.id as number, manager);
+      // La fecha de inicio decide qué días cuentan para compensar y reponer:
+      // no puede entrar ni salir del periodo bloqueado.
+      if (
+        current?.lockedUntil &&
+        input.startDate !== current.startDate &&
+        (current.startDate <= current.lockedUntil ||
+          input.startDate <= current.lockedUntil)
+      ) {
+        throw new BadRequestError(
+          `Las declaraciones hasta el ${current.lockedUntil} están bloqueadas: la fecha de inicio no puede quedar en ese periodo ni moverse desde él`,
+        );
+      }
       const settings =
-        (await this.settingsOf(office.id as number, manager)) ??
+        current ??
         repository.create({
           office,
           business: office.business,
@@ -239,6 +286,51 @@ export class DeclarationSettingsService {
         updatedBy: { id: cu.sub } as User,
       });
       await repository.save(settings);
+      return this.get(cu, office.id as number, manager);
+    });
+  }
+
+  /**
+   * Bloquea las declaraciones de la tienda hasta `lockedUntil` (incluido), o
+   * quita el bloqueo con null. Adelantarlo lo puede hacer quien configura la
+   * declaración; atrasarlo o quitarlo, solo SUPER.
+   */
+  async lock(
+    cu: JWTPayload,
+    input: LockDeclarationsInput,
+  ): Promise<DeclarationSettingsView> {
+    return this.settingsRepository.manager.transaction(async (manager) => {
+      const office = await this.resolveOffice(cu, input.officeId, manager);
+      const settings = await this.settingsOf(office.id as number, manager);
+      if (!settings) {
+        throw new BadRequestError(
+          'Esta tienda no tiene configurada la declaración',
+        );
+      }
+      const lockedUntil = input.lockedUntil ?? null;
+      const current = settings.lockedUntil;
+      if (lockedUntil === current) {
+        return this.get(cu, office.id as number, manager);
+      }
+      const today = calendarDayIn(await this.timeZone());
+      if (lockedUntil && lockedUntil >= today) {
+        throw new BadRequestError(
+          `Solo se pueden bloquear días terminados: hasta el ${addDays(today, -1)} como mucho`,
+        );
+      }
+      const loosens = !lockedUntil || (!!current && lockedUntil < current);
+      if (loosens && !cu.role?.includes(Role.SUPER)) {
+        throw new BadRequestError(
+          'Solo SUPER puede atrasar o quitar el bloqueo de las declaraciones',
+        );
+      }
+      Object.assign(settings, {
+        lockedUntil,
+        lockedAt: lockedUntil ? new Date() : null,
+        lockedBy: lockedUntil ? ({ id: cu.sub } as User) : null,
+        updatedBy: { id: cu.sub } as User,
+      });
+      await manager.getRepository(DeclarationSettings).save(settings);
       return this.get(cu, office.id as number, manager);
     });
   }

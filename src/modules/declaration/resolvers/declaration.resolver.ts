@@ -15,6 +15,8 @@ import {
   CreateDeclarationInput,
   CreateReplenishmentInput,
   DeclarationInput,
+  LockDeclarationsInput,
+  RedoDeclarationsInput,
   SaveDeclarationSettingsInput,
 } from '../dto/declaration.input';
 import {
@@ -52,6 +54,17 @@ export class DeclarationResolver {
     @Args('input') input: SaveDeclarationSettingsInput,
   ) {
     return this.settingsService.save(user, input);
+  }
+
+  /** Atrasar o quitar el bloqueo lo comprueba el servicio: solo SUPER. */
+  @Roles(Role.SUPER, Role.PRINCIPAL)
+  @UseGuards(AccessTokenAuthGuard, RoleGuard)
+  @Mutation('lockDeclarations')
+  lockDeclarations(
+    @CurrentUser() user: JWTPayload,
+    @Args('input') input: LockDeclarationsInput,
+  ) {
+    return this.settingsService.lock(user, input);
   }
 
   @Roles(Role.SUPER, Role.PRINCIPAL)
@@ -100,6 +113,16 @@ export class DeclarationResolver {
     @Args('ids') ids: number[],
   ) {
     return this.declarationService.remove(ids, user);
+  }
+
+  @Roles(Role.SUPER, Role.PRINCIPAL)
+  @UseGuards(AccessTokenAuthGuard, RoleGuard)
+  @Mutation('redoDeclarations')
+  redoDeclarations(
+    @CurrentUser() user: JWTPayload,
+    @Args('input') input: RedoDeclarationsInput,
+  ) {
+    return this.declarationService.redo(user, input);
   }
 
   @Roles(Role.SUPER, Role.PRINCIPAL)
