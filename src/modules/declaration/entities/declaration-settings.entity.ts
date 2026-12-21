@@ -1,6 +1,7 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, Index, ManyToOne } from 'typeorm';
 import { SecurityBaseEntity } from '../../../core/entities/security-base.entity';
 import { decimalTransformer } from '../../../core/transformers/decimal.transformer';
+import { User } from '../../users/entities/user.entity';
 
 /**
  * Configuración de la declaración de una tienda: qué porcentaje de las
@@ -44,4 +45,19 @@ export class DeclarationSettings extends SecurityBaseEntity {
   /** Inventarios de venta que no se pueden reponer: se declaran completos. */
   @Column({ type: 'int', array: true, default: [] })
   nonReplenishableInventoryIds: number[];
+
+  /**
+   * Las declaraciones hasta este día (incluido) están bloqueadas: no se
+   * guardan, eliminan ni rehacen. Null: sin bloqueo.
+   */
+  @Column({ type: 'date', nullable: true })
+  lockedUntil: string | null;
+
+  /** Cuándo se puso el bloqueo actual. */
+  @Column({ type: 'timestamptz', nullable: true })
+  lockedAt: Date | null;
+
+  /** Quién puso el bloqueo actual. */
+  @ManyToOne(() => User, { nullable: true })
+  lockedBy?: User | null;
 }

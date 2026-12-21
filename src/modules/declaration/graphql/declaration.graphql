@@ -6,6 +6,11 @@ type DeclarationOffice {
   name: String!
 }
 
+type DeclarationUser {
+  id: Int!
+  name: String!
+}
+
 # ----------------------------------------------------------------------------
 # Configuración
 # ----------------------------------------------------------------------------
@@ -41,6 +46,10 @@ type DeclarationSettingsView {
   percentage: Float!
   # Primer día que se declara; antes no cuenta para reponer ni compensar
   startDate: String!
+  # Hasta qué día (incluido) las declaraciones no se guardan, eliminan ni rehacen
+  lockedUntil: String
+  lockedAt: Date
+  lockedBy: DeclarationUser
   # Tarjetas que la tienda puede usar para cobrar
   cards: [DeclarationCardOption!]!
   # Inventarios de venta de la tienda
@@ -56,6 +65,12 @@ input SaveDeclarationSettingsInput {
   fiscalCardIds: [Int!]!
   excludedInventoryIds: [Int!]!
   nonReplenishableInventoryIds: [Int!]!
+}
+
+input LockDeclarationsInput {
+  officeId: Int
+  # Último día bloqueado (incluido); null quita el bloqueo (solo SUPER)
+  lockedUntil: String
 }
 
 # ----------------------------------------------------------------------------
@@ -184,6 +199,8 @@ type DeclarationPreview {
   undeclaredSales: [UndeclaredSale!]!
   # La declaración guardada de la misma tienda y día, si hay
   savedDeclarationId: Int
+  # El día está bloqueado: no se guarda ni se elimina
+  locked: Boolean!
 }
 
 type Declaration implements SecurityBaseEntity {
@@ -214,6 +231,9 @@ type Declaration implements SecurityBaseEntity {
   alerts: [DeclarationAlert!]!
   sales: [DeclaredSale!]!
   inventories: [DeclarationInventoryLine!]!
+  # Ventas añadidas o quitadas a mano; se respetan al rehacerla
+  includedSaleIds: [Int!]!
+  excludedSaleIds: [Int!]!
   isAutomatic: Boolean!
   notes: String
 }
@@ -230,6 +250,20 @@ input DeclarationInput {
   includedSaleIds: [Int!]
   # Ventas que no se usan para llegar al objetivo
   excludedSaleIds: [Int!]
+}
+
+input RedoDeclarationsInput {
+  officeId: Int
+  # Se rehacen las declaraciones guardadas desde este día (incluido)
+  fromDate: String!
+}
+
+# Un día rehecho: lo de antes y la declaración nueva
+type RedoneDeclaration {
+  date: String!
+  previousDeclaredAmount: Float!
+  previousCarry: Float!
+  declaration: Declaration!
 }
 
 input CreateDeclarationInput {
@@ -328,7 +362,9 @@ extend type Mutation {
   saveDeclarationSettings(
     input: SaveDeclarationSettingsInput!
   ): DeclarationSettingsView!
+  lockDeclarations(input: LockDeclarationsInput!): DeclarationSettingsView!
   createDeclaration(input: CreateDeclarationInput!): Declaration!
   removeDeclarations(ids: [Int!]!): [Declaration]!
+  redoDeclarations(input: RedoDeclarationsInput!): [RedoneDeclaration!]!
   createReplenishment(input: CreateReplenishmentInput!): Replenishment!
 }

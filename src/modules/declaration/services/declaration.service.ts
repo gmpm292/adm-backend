@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, In, MoreThanOrEqual, Repository } from 'typeorm';
 import { BaseService } from '../../../core/services/base.service';
 import { ScopedAccessEnum } from '../../../core/enums/scoped-access.enum';
 import {
@@ -22,6 +22,7 @@ import { DaySalesService } from '../../sales/day-sales/services/day-sales.servic
 import {
   CreateDeclarationInput,
   DeclarationInput,
+  RedoDeclarationsInput,
 } from '../dto/declaration.input';
 import { Declaration, DeclarationRate } from '../entities/declaration.entity';
 import { DeclarationSettings } from '../entities/declaration-settings.entity';
@@ -32,7 +33,10 @@ import {
   DeclaredSaleKind,
 } from '../types/declaration.types';
 import { calculateDeclaration } from './declaration-calculator';
-import { DeclarationSettingsService } from './declaration-settings.service';
+import {
+  assertUnlocked,
+  DeclarationSettingsService,
+} from './declaration-settings.service';
 
 /** Las declaraciones son de una tienda: su negocio las ve todas. */
 const DECLARATION_SCOPES = [ScopedAccessEnum.BUSINESS, ScopedAccessEnum.OFFICE];
@@ -62,6 +66,16 @@ export type DeclarationPreview = {
     paymentMethods: string[];
   }>;
   savedDeclarationId: number | null;
+  /** El día está en el periodo bloqueado: no se guarda ni se elimina. */
+  locked: boolean;
+};
+
+/** Un día rehecho: lo declarado antes y ahora. */
+export type RedoneDeclaration = {
+  date: string;
+  previousDeclaredAmount: number;
+  previousCarry: number;
+  declaration: Declaration;
 };
 
 /**
@@ -232,6 +246,7 @@ export class DeclarationService extends BaseService<Declaration> {
           ],
         })),
       savedDeclarationId: (saved?.id as number) ?? null,
+      locked: !!settings.lockedUntil && input.date <= settings.lockedUntil,
     };
   }
 
@@ -249,6 +264,13 @@ export class DeclarationService extends BaseService<Declaration> {
     }
 
     const declaration = await this.preview(cu, input, manager);
+    if (declaration.locked) {
+      const settings = await this.settingsService.settingsOf(
+        declaration.office.id,
+        manager,
+      );
+      assertUnlocked(settings, declaration.date, 'guardar');
+    }
     if (declaration.savedDeclarationId) {
       throw new ConflictError(
         `Ya se guardó la declaración del ${declaration.date} de esta tienda: elimínala para repetirla`,
@@ -275,6 +297,8 @@ export class DeclarationService extends BaseService<Declaration> {
         alerts: declaration.alerts,
         sales: declaration.sales,
         inventories: declaration.inventories,
+        includedSaleIds: [...new Set(input.includedSaleIds ?? [])],
+        excludedSaleIds: [...new Set(input.excludedSaleIds ?? [])],
         isAutomatic: !!options.isAutomatic,
         notes: input.notes?.trim() || null,
         business: office.business,
@@ -331,8 +355,82 @@ export class DeclarationService extends BaseService<Declaration> {
   }
 
   /**
+   * Rehace con la configuración actual las declaraciones guardadas de la
+   * tienda desde `fromDate`: las elimina y las vuelve a guardar en orden, para
+   * que cada día compense con los anteriores ya rehechos. Conserva las ventas
+   * añadidas o quitadas a mano, la nota y si fue automática. Todo o nada.
+   */
+  async redo(
+    cu: JWTPayload,
+    input: RedoDeclarationsInput,
+    manager?: EntityManager,
+  ): Promise<RedoneDeclaration[]> {
+    if (!manager) {
+      return this.declarationRepository.manager.transaction((txManager) =>
+        this.redo(cu, input, txManager),
+      );
+    }
+    const office = await this.settingsService.resolveOffice(
+      cu,
+      input.officeId,
+      manager,
+    );
+    const officeId = office.id as number;
+    const settings = await this.usableSettings(
+      officeId,
+      input.fromDate,
+      manager,
+    );
+    assertUnlocked(settings, input.fromDate, 'rehacer');
+
+    const previous = await manager.getRepository(Declaration).find({
+      where: {
+        office: { id: officeId },
+        declarationDate: MoreThanOrEqual(input.fromDate),
+      },
+      order: { declarationDate: 'ASC' },
+    });
+    if (previous.length === 0) {
+      throw new BadRequestError(
+        `No hay declaraciones guardadas desde el ${input.fromDate}`,
+      );
+    }
+    await super.baseDeleteMany({
+      ids: previous.map((declaration) => declaration.id as number),
+      cu,
+      scopes: this.scopesFor(cu),
+      manager,
+      softRemove: true,
+    });
+
+    const redone: RedoneDeclaration[] = [];
+    for (const old of previous) {
+      const declaration = await this.create(
+        {
+          officeId,
+          date: old.declarationDate,
+          includedSaleIds: old.includedSaleIds ?? [],
+          excludedSaleIds: old.excludedSaleIds ?? [],
+          notes: old.notes ?? undefined,
+        },
+        cu,
+        { isAutomatic: old.isAutomatic },
+        manager,
+      );
+      redone.push({
+        date: old.declarationDate,
+        previousDeclaredAmount: old.declaredAmount,
+        previousCarry: old.carry,
+        declaration,
+      });
+    }
+    return redone;
+  }
+
+  /**
    * Elimina (borrado lógico) para poder repetir la declaración. Las de días
-   * siguientes del mes guardan la compensación de cuando se hicieron.
+   * siguientes del mes guardan la compensación de cuando se hicieron. Las
+   * del periodo bloqueado de su tienda no se pueden eliminar.
    */
   async remove(
     ids: number[],
@@ -348,6 +446,20 @@ export class DeclarationService extends BaseService<Declaration> {
     });
     if (declarations.length === 0) {
       throw new NotFoundError('No se encontraron las declaraciones');
+    }
+    const withOffice = await (manager ?? this.declarationRepository.manager)
+      .getRepository(Declaration)
+      .find({
+        where: { id: In(declarations.map((d) => d.id as number)) },
+        relations: { office: true },
+      });
+    for (const declaration of withOffice) {
+      if (!declaration.office) continue;
+      const settings = await this.settingsService.settingsOf(
+        declaration.office.id as number,
+        manager,
+      );
+      assertUnlocked(settings, declaration.declarationDate, 'eliminar');
     }
     return super.baseDeleteMany({
       ids: declarations.map((declaration) => declaration.id) as number[],

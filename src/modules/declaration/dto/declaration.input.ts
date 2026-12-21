@@ -44,6 +44,27 @@ export class SaveDeclarationSettingsInput {
   nonReplenishableInventoryIds: number[];
 }
 
+export class LockDeclarationsInput {
+  @IsOptional()
+  @IsInt()
+  officeId?: number;
+
+  /** Último día bloqueado (incluido); null quita el bloqueo. */
+  @IsOptional()
+  @Matches(CALENDAR_DATE)
+  lockedUntil?: string | null;
+}
+
+export class RedoDeclarationsInput {
+  @IsOptional()
+  @IsInt()
+  officeId?: number;
+
+  /** Se rehacen las declaraciones guardadas desde este día (incluido). */
+  @Matches(CALENDAR_DATE)
+  fromDate: string;
+}
+
 /** Qué declaración: tienda, día y ajustes a mano. */
 export class DeclarationInput {
   @IsOptional()

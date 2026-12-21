@@ -78,6 +78,14 @@ export class Declaration extends SecurityBaseEntity {
   inventories: DeclarationInventoryLine[];
 
   /** Guardada por la tarea nocturna. */
+  /** Ventas añadidas a mano al guardarla; se respetan al rehacerla. */
+  @Column({ type: 'int', array: true, default: [] })
+  includedSaleIds: number[];
+
+  /** Ventas quitadas a mano al guardarla; se respetan al rehacerla. */
+  @Column({ type: 'int', array: true, default: [] })
+  excludedSaleIds: number[];
+
   @Column({ type: 'boolean', default: false })
   isAutomatic: boolean;
 

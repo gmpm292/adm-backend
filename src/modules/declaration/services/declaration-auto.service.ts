@@ -45,6 +45,8 @@ export class DeclarationAutoService {
     let pending = 0;
     for (const setting of settings) {
       if (!setting.office || date < setting.startDate) continue;
+      // Un día bloqueado ya no se guarda.
+      if (setting.lockedUntil && date <= setting.lockedUntil) continue;
       const exists = await this.declarationRepository.exists({
         where: { office: { id: setting.office.id }, declarationDate: date },
       });
