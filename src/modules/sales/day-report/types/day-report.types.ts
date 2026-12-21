@@ -1,33 +1,9 @@
-/** Collected with a payment method: amount and number of sales. */
-export type DayReportMethodTotal = {
-  amount: number;
-  salesCount: number;
-};
-
-/** Collected by transfer to one card (null card: old sales without one). */
-export type DayReportCardTotal = DayReportMethodTotal & {
-  cardId: number | null;
-  number: string | null;
-  holder: string | null;
-  bank: string | null;
-  isFiscalAccount: boolean | null;
-};
-
-/**
- * The day's sales of the store in the report currency. Payment methods are
- * net of the change handed back; minus `refundedAmount` they add up to
- * `revenue`. A sale paid with two methods counts in both.
- */
-export type DayReportSummary = {
-  revenue: number;
-  salesCount: number;
-  refundedAmount: number;
-  cash: DayReportMethodTotal;
-  transfer: DayReportMethodTotal;
-  transferCards: DayReportCardTotal[];
-  /** Card payments and any other method. */
-  other: DayReportMethodTotal;
-};
+// The day's sales summary lives in the shared day-sales module.
+export type {
+  DayReportCardTotal,
+  DayReportMethodTotal,
+  DayReportSummary,
+} from '../../day-sales/types/day-sales.types';
 
 /** One inventory of the store, as counted in the report. */
 export type DayReportLine = {

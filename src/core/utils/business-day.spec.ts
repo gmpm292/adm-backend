@@ -2,6 +2,7 @@ import {
   addDays,
   calendarDayIn,
   DEFAULT_BUSINESS_TIME_ZONE,
+  endOfDayInstant,
   isCalendarDate,
   offsetAtEndOfDay,
   resolveTimeZone,
@@ -54,5 +55,14 @@ describe('business-day', () => {
     expect(offsetAtEndOfDay(HAVANA, '2026-03-08')).toBe(-240);
     expect(offsetAtEndOfDay(HAVANA, '2026-11-01')).toBe(-300);
     expect(offsetAtEndOfDay(HAVANA, '2026-10-31')).toBe(-240);
+  });
+
+  it('da el instante en que termina el día local', () => {
+    expect(endOfDayInstant(HAVANA, '2026-12-17').toISOString()).toBe(
+      '2026-12-18T05:00:00.000Z',
+    );
+    expect(endOfDayInstant(HAVANA, '2026-07-01').toISOString()).toBe(
+      '2026-07-02T04:00:00.000Z',
+    );
   });
 });

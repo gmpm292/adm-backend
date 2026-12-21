@@ -16,6 +16,7 @@ import { QZTrayModule } from './qz-tray/qz-tray.module';
 import { ScopedAccessModule } from './scoped-access/scoped-access.module';
 import { StatisticsModule } from './statistics/statistics.module';
 import { WealthModule } from './wealth/wealth.module';
+import { DeclarationModule } from './declaration/declaration.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { WealthModule } from './wealth/wealth.module';
     QZTrayModule,
     StatisticsModule,
     WealthModule,
+    DeclarationModule,
   ],
   providers: [],
 })
