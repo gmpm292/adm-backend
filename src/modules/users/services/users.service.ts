@@ -8,7 +8,14 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Cache } from 'cache-manager';
 import { InjectEntityManager, InjectRepository } from '@nestjs/typeorm';
 import { compare, hash } from 'bcrypt';
-import { EntityManager, FindOptionsWhere, In, Repository } from 'typeorm';
+import {
+  EntityManager,
+  FindOptionsWhere,
+  In,
+  IsNull,
+  Not,
+  Repository,
+} from 'typeorm';
 
 import { ConfirmationTokenService } from '../confirmationToken/services/confirmation-token.service';
 import { CreateFirstUserInput } from '../dto/create-first-user.input';
@@ -578,6 +585,29 @@ export class UsersService extends BaseService<User> {
     return user;
   }
 
+  /** Usuarios con secreto del 2FA guardado (para cifrarlos al arrancar). */
+  public async findTwoFactorSecrets(): Promise<
+    Array<{ id: number; twoFASecret: string }>
+  > {
+    const users = await this.usersRepository.find({
+      where: { twoFASecret: Not(IsNull()) },
+      select: { id: true, twoFASecret: true },
+      withDeleted: true,
+    });
+    return users.map((user) => ({
+      id: user.id as number,
+      twoFASecret: user.twoFASecret as string,
+    }));
+  }
+
+  /** Sustituye el secreto guardado (ya cifrado) sin tocar nada más. */
+  public async updateTwoFactorSecret(
+    id: number,
+    twoFASecret: string,
+  ): Promise<void> {
+    await this.usersRepository.update({ id }, { twoFASecret });
+  }
+
   /** Marca el 2FA como configurado y exigido (el código ya se comprobó). */
   public async finishConfigure2FA(id: number): Promise<User> {
     const user = await this.usersRepository.findOne({
@@ -618,7 +648,9 @@ export class UsersService extends BaseService<User> {
 
   /**
    * Borra el secreto pero sigue exigiendo el 2FA: el usuario tendrá que
-   * emparejar de nuevo su dispositivo (p. ej. si lo perdió).
+   * emparejar de nuevo su dispositivo (p. ej. si lo perdió). Cierra sus
+   * sesiones abiertas: si el dispositivo se perdió o lo robaron, una sesión
+   * que ya pasó el 2FA no debe seguir valiendo.
    */
   async reset2FASettings(id: number): Promise<User> {
     const user = await this.usersRepository.findOne({
@@ -649,6 +681,7 @@ export class UsersService extends BaseService<User> {
       isTwoFactorEnabled: true,
       isTwoFactorConfigured: false,
     });
+    await this.revokeSessions(id);
 
     return user;
   }

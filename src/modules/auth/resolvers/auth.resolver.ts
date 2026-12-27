@@ -26,6 +26,20 @@ import { User } from '../../users/entities/user.entity';
 import { AuthParameterKey } from '../enums/auth-parameter-key.enum';
 import { extractJWT } from '../helpers/app-jwt-extractor.helper';
 import { Role } from '../../../core/enums/role.enum';
+import { BadRequestError } from '../../../core/errors/appErrors/BadRequestError.error';
+
+/**
+ * Solo una comprobación de código de 2FA por petición HTTP: con alias o
+ * consultas agrupadas se podrían probar muchos códigos a la vez.
+ */
+function assertSingleTwoFactorCheck(context: any): void {
+  const req = context?.req;
+  if (!req) return;
+  if (req.twoFactorCodeChecked) {
+    throw new BadRequestError('Only one 2FA code per request');
+  }
+  req.twoFactorCodeChecked = true;
+}
 
 @Resolver()
 export class AuthResolver {
@@ -211,23 +225,34 @@ export class AuthResolver {
     @CurrentUser() user: JWTPayload,
     @Context() context,
   ): Promise<LoginOutput> {
+    assertSingleTwoFactorCheck(context);
     const userVerified = await this.authService.verify2FACode(
       user.sub,
       token2fa,
     );
 
-    // Generate final JWT after 2FA verification
+    // Check if user have active session and notifi close
+    await this.authService.checkAndNotifyCloseActiveSession(userVerified);
+    return this.startVerifiedSession(userVerified, context);
+  }
+
+  /**
+   * Emite el token de acceso y el refresh con el 2FA superado, los registra
+   * como la sesión activa y los pone en las cookies.
+   */
+  private async startVerifiedSession(
+    user: User,
+    context: any,
+  ): Promise<LoginOutput> {
     const { res } = context;
     const accessToken = this.authService.createAccessToken(
-      userVerified,
+      user,
       undefined,
       true,
     );
-    // Check if user have active session and notifi close
-    await this.authService.checkAndNotifyCloseActiveSession(userVerified);
     // Adds access token to list of authorized tokens
     await this.authService.saveAccessToken(
-      userVerified,
+      user,
       accessToken,
       AccessTokenReason.UserSingleLogin,
       context,
@@ -237,21 +262,15 @@ export class AuthResolver {
 
     // Save refresh token and add to cookies
     const refreshToken = await this.authService.issueRefreshToken(
-      userVerified,
+      user,
       res,
       true,
     );
 
-    // Add Log in WorkerLogs
-    // this.workerLogsService.create({
-    //   info: 'Verify2FA',
-    //   workerId: userVerified.id,
-    // });
-
     return {
       accessToken,
       refreshToken,
-      profile: userVerified,
+      profile: user,
     };
   }
 
@@ -270,10 +289,19 @@ export class AuthResolver {
   async finishConfigure2FA(
     @CurrentUser() user: JWTPayload,
     @Args('token2fa') token2fa: string,
+    @Context() context,
   ) {
+    assertSingleTwoFactorCheck(context);
     const userEnabled = await this.authService.finishConfigure2FA(
       user.sub,
       token2fa,
+    );
+    // El código ya se comprobó: la sesión queda verificada sin pedir otro
+    // (antes había que verificar aparte y, si el código caducaba entre las
+    // dos llamadas, el 2FA quedaba activado con un error en pantalla).
+    await this.startVerifiedSession(
+      await this.usersService.findOne(user.sub),
+      context,
     );
 
     return Boolean(userEnabled);
@@ -284,7 +312,9 @@ export class AuthResolver {
   async disableOwn2FA(
     @CurrentUser() user: JWTPayload,
     @Args('token2fa') token2fa: string,
+    @Context() context,
   ) {
+    assertSingleTwoFactorCheck(context);
     const userRes = await this.authService.disableOwn2FA(user.sub, token2fa);
     return Boolean(userRes);
   }
