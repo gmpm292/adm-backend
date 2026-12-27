@@ -1,0 +1,403 @@
+# Impuestos: configuración (tipos, salarios, gastos fijos y exenciones) y
+# cálculo de un periodo a partir de lo declarado en el módulo Declaración.
+# Importes en CUP.
+
+enum TaxBase {
+  # Suma de lo declarado (módulo Declaración)
+  SALES
+  # Salarios configurados de los trabajadores
+  SALARIES
+  # Utilidad: ventas menos coste, salarios, tributos y gastos deducibles
+  PROFIT
+  # Ingresos personales de cada trabajador, por tramos mensuales (se retiene)
+  PERSONAL_INCOME
+}
+
+enum TaxPeriodicity {
+  MONTHLY
+  QUARTERLY
+  ANNUAL
+}
+
+enum TaxExpenseKind {
+  MONTHLY
+  ONE_TIME
+}
+
+enum TaxPeriodKind {
+  MONTH
+  QUARTER
+  YEAR
+  CUSTOM
+}
+
+enum TaxScope {
+  OFFICE
+  BUSINESS
+}
+
+type TaxNamed {
+  id: Int!
+  name: String!
+}
+
+# ----------------------------------------------------------------------------
+# Tipos de impuesto (una sola tabla para todos los negocios)
+# ----------------------------------------------------------------------------
+
+type TaxBracket {
+  # Null: sin límite (último tramo)
+  upTo: Float
+  rate: Float!
+}
+
+type TaxRatePart {
+  name: String!
+  rate: Float!
+}
+
+type TaxRateVersion {
+  # Primer día en que vale (AAAA-MM-DD)
+  validFrom: String!
+  rate: Float!
+  parts: [TaxRatePart!]
+  brackets: [TaxBracket!]
+  notes: String
+}
+
+type TaxType {
+  id: Int!
+  name: String!
+  description: String
+  base: TaxBase!
+  periodicity: TaxPeriodicity!
+  # Se resta como gasto al calcular la utilidad
+  deductible: Boolean!
+  enabled: Boolean!
+  sortOrder: Int!
+  # Del más antiguo al más reciente
+  rates: [TaxRateVersion!]!
+}
+
+input TaxBracketInput {
+  upTo: Float
+  rate: Float!
+}
+
+input TaxRatePartInput {
+  name: String!
+  rate: Float!
+}
+
+input TaxRateVersionInput {
+  validFrom: String!
+  rate: Float!
+  parts: [TaxRatePartInput!]
+  brackets: [TaxBracketInput!]
+  notes: String
+}
+
+input SaveTaxTypeInput {
+  # Sin id se crea
+  id: Int
+  name: String!
+  description: String
+  base: TaxBase!
+  periodicity: TaxPeriodicity!
+  deductible: Boolean!
+  enabled: Boolean!
+  sortOrder: Int
+  rates: [TaxRateVersionInput!]!
+}
+
+# ----------------------------------------------------------------------------
+# Configuración de una tienda
+# ----------------------------------------------------------------------------
+
+type TaxWorkerOption {
+  id: Int!
+  name: String!
+  # Salario base de su ficha de trabajador (para proponerlo)
+  baseSalary: Float!
+}
+
+type TaxSalary {
+  id: Int!
+  worker: TaxNamed!
+  monthlyAmount: Float!
+  fromDate: String
+  toDate: String
+  notes: String
+}
+
+type TaxExpense {
+  id: Int!
+  concept: String!
+  amount: Float!
+  kind: TaxExpenseKind!
+  # Mensual: desde cuándo. Puntual: su fecha
+  fromDate: String!
+  toDate: String
+  deductible: Boolean!
+  notes: String
+}
+
+type TaxExemption {
+  id: Int!
+  taxType: TaxNamed!
+  fromDate: String!
+  toDate: String
+  notes: String
+}
+
+type TaxOfficeConfig {
+  office: TaxNamed!
+  salaries: [TaxSalary!]!
+  expenses: [TaxExpense!]!
+  exemptions: [TaxExemption!]!
+  # Trabajadores de la tienda, para elegir al añadir un salario
+  workers: [TaxWorkerOption!]!
+}
+
+input SaveTaxSalaryInput {
+  id: Int
+  # Al crear: la tienda (se ignora si la sesión tiene tienda)
+  officeId: Int
+  workerId: Int!
+  monthlyAmount: Float!
+  fromDate: String
+  toDate: String
+  notes: String
+}
+
+input SaveTaxExpenseInput {
+  id: Int
+  officeId: Int
+  concept: String!
+  amount: Float!
+  kind: TaxExpenseKind!
+  fromDate: String!
+  toDate: String
+  deductible: Boolean!
+  notes: String
+}
+
+input SaveTaxExemptionInput {
+  id: Int
+  officeId: Int
+  taxTypeId: Int!
+  fromDate: String!
+  toDate: String
+  notes: String
+}
+
+# ----------------------------------------------------------------------------
+# Cálculo
+# ----------------------------------------------------------------------------
+
+type TaxRateSegment {
+  fromDate: String!
+  toDate: String!
+  # Null: sin tipo vigente esos días
+  rate: Float
+}
+
+type TaxLinePart {
+  name: String!
+  rate: Float!
+  amount: Float!
+}
+
+type TaxLine {
+  taxTypeId: Int!
+  name: String!
+  base: TaxBase!
+  periodicity: TaxPeriodicity!
+  deductible: Boolean!
+  # Lo paga el trabajador: la empresa lo retiene y lo entrega
+  withheld: Boolean!
+  baseAmount: Float!
+  # Parte de la base en días exentos
+  exemptBase: Float!
+  rates: [TaxRateSegment!]!
+  amount: Float!
+  parts: [TaxLinePart!]!
+}
+
+type TaxProfit {
+  taxTypeId: Int
+  name: String
+  income: Float!
+  cost: Float!
+  salaries: Float!
+  # Tributos deducibles
+  taxes: Float!
+  # Gastos fijos deducibles
+  expenses: Float!
+  taxable: Float!
+  # Utilidad de las tiendas exentas: no se grava
+  exemptTaxable: Float!
+  rate: Float
+  tax: Float!
+  # Impuesto de los trimestres guardados del año (solo en el año completo)
+  paymentsOnAccount: Float!
+  # Impuesto menos pagos a cuenta (negativo: a favor)
+  toPay: Float!
+}
+
+type TaxWithholdingMonth {
+  # AAAA-MM
+  month: String!
+  salary: Float!
+  amount: Float!
+}
+
+type TaxWithholding {
+  taxTypeId: Int!
+  office: TaxNamed!
+  workerId: Int!
+  worker: String!
+  salary: Float!
+  amount: Float!
+  months: [TaxWithholdingMonth!]!
+}
+
+type TaxOfficeTax {
+  taxTypeId: Int!
+  name: String!
+  baseAmount: Float!
+  amount: Float!
+}
+
+type TaxOfficeProfit {
+  taxable: Float!
+  exempt: Boolean!
+  tax: Float!
+}
+
+type TaxOfficeResult {
+  office: TaxNamed!
+  declaredSales: Float!
+  declaredDays: Int!
+  missingDays: [String!]!
+  cost: Float!
+  salaries: Float!
+  expenses: Float!
+  deductibleExpenses: Float!
+  taxes: [TaxOfficeTax!]!
+  withheld: Float!
+  profit: TaxOfficeProfit!
+}
+
+type TaxSummary {
+  declaredSales: Float!
+  declaredDays: Int!
+  # Coste de lo declarado
+  cost: Float!
+  salaries: Float!
+  expenses: Float!
+  deductibleExpenses: Float!
+}
+
+type TaxCalculation {
+  scope: TaxScope!
+  business: TaxNamed!
+  # Null: todo el negocio
+  office: TaxNamed
+  fromDate: String!
+  toDate: String!
+  periodKind: TaxPeriodKind!
+  summary: TaxSummary!
+  # Impuestos de la empresa (sin utilidades) y retenciones
+  taxes: [TaxLine!]!
+  profit: TaxProfit!
+  withholdings: [TaxWithholding!]!
+  # Desglose por tienda
+  offices: [TaxOfficeResult!]!
+  # Lo que paga la empresa
+  totalCompany: Float!
+  # Lo retenido a los trabajadores, a entregar al fisco
+  totalWithheld: Float!
+  total: Float!
+  warnings: [String!]!
+  # La liquidación guardada del mismo periodo y alcance, si hay
+  savedSettlementId: Int
+}
+
+input TaxCalculationInput {
+  scope: TaxScope!
+  officeId: Int
+  # Solo SUPER; los demás, su negocio
+  businessId: Int
+  fromDate: String!
+  toDate: String!
+}
+
+# ----------------------------------------------------------------------------
+# Liquidaciones guardadas
+# ----------------------------------------------------------------------------
+
+type TaxSettlement {
+  id: Int!
+  scope: TaxScope!
+  business: TaxNamed!
+  office: TaxNamed
+  periodKind: TaxPeriodKind!
+  fromDate: String!
+  toDate: String!
+  totalCompany: Float!
+  totalWithheld: Float!
+  total: Float!
+  profitTax: Float!
+  # Copia del cálculo al guardarla
+  result: TaxCalculation!
+  locked: Boolean!
+  lockedAt: Date
+  lockedBy: TaxNamed
+  notes: String
+  createdAt: Date
+  createdBy: TaxNamed
+}
+
+input SaveTaxSettlementInput {
+  scope: TaxScope!
+  officeId: Int
+  businessId: Int
+  fromDate: String!
+  toDate: String!
+  notes: String
+}
+
+input TaxSettlementsInput {
+  scope: TaxScope!
+  officeId: Int
+  businessId: Int
+  year: Int
+}
+
+extend type Query {
+  taxTypes: [TaxType!]!
+  taxOfficeConfig(officeId: Int): TaxOfficeConfig!
+  taxCalculation(input: TaxCalculationInput!): TaxCalculation!
+  taxSettlements(input: TaxSettlementsInput!): [TaxSettlement!]!
+  taxSettlement(id: Int!): TaxSettlement!
+}
+
+extend type Mutation {
+  # Solo SUPER: los tipos valen para todos los negocios
+  saveTaxType(input: SaveTaxTypeInput!): TaxType!
+  removeTaxType(id: Int!): Boolean!
+
+  saveTaxSalary(input: SaveTaxSalaryInput!): TaxSalary!
+  removeTaxSalary(id: Int!): Boolean!
+  saveTaxExpense(input: SaveTaxExpenseInput!): TaxExpense!
+  removeTaxExpense(id: Int!): Boolean!
+  saveTaxExemption(input: SaveTaxExemptionInput!): TaxExemption!
+  removeTaxExemption(id: Int!): Boolean!
+
+  saveTaxSettlement(input: SaveTaxSettlementInput!): TaxSettlement!
+  # Una bloqueada no se elimina
+  removeTaxSettlement(id: Int!): Boolean!
+  # Desbloquear, solo SUPER
+  lockTaxSettlement(id: Int!, locked: Boolean!): TaxSettlement!
+}

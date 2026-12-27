@@ -29,6 +29,6 @@ import { ReplenishmentService } from './services/replenishment.service';
     DeclarationAutoService,
     ReplenishmentService,
   ],
-  exports: [DeclarationAutoService],
+  exports: [DeclarationAutoService, DeclarationSettingsService],
 })
 export class DeclarationModule {}

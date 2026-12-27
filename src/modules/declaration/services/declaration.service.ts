@@ -204,6 +204,7 @@ export class DeclarationService extends BaseService<Declaration> {
         .map((sale) => sale.saleId),
     );
     const usedCurrencies = new Set(sales.map((sale) => sale.currency));
+    const unitCosts = await this.unitCosts(result.sales, rates, manager);
 
     const saved = await manager.getRepository(Declaration).findOne({
       where: { office: { id: officeId }, declarationDate: input.date },
@@ -226,7 +227,13 @@ export class DeclarationService extends BaseService<Declaration> {
         .map(([currency, rate]) => ({ currency, rate }))
         .sort((a, b) => a.currency.localeCompare(b.currency)),
       alerts: result.alerts,
-      sales: result.sales,
+      sales: result.sales.map((sale) => ({
+        ...sale,
+        lines: sale.lines.map((line) => ({
+          ...line,
+          unitCost: unitCosts.get(line.productId) ?? null,
+        })),
+      })),
       inventories: result.inventories.map((line) => ({
         ...line,
         code: line.code ?? names.get(line.inventoryId)?.code ?? null,
@@ -248,6 +255,38 @@ export class DeclarationService extends BaseService<Declaration> {
       savedDeclarationId: (saved?.id as number) ?? null,
       locked: !!settings.lockedUntil && input.date <= settings.lockedUntil,
     };
+  }
+
+  /**
+   * Coste unitario en CUP de los productos declarados: su precio de coste a
+   * la tasa del día. Sin precio de coste o sin tasa, no hay.
+   */
+  private async unitCosts(
+    sales: DeclaredSale[],
+    rates: Map<string, number>,
+    manager: EntityManager,
+  ): Promise<Map<number, number>> {
+    const ids = [
+      ...new Set(sales.flatMap((sale) => sale.lines.map((l) => l.productId))),
+    ];
+    if (!ids.length) return new Map();
+    const products: Array<{
+      id: number;
+      costPrice: string | null;
+      costCurrency: string | null;
+    }> = await manager.query(
+      `SELECT id, "costPrice", "costCurrency" FROM in_products WHERE id = ANY($1::int[])`,
+      [ids],
+    );
+    const costs = new Map<number, number>();
+    for (const product of products) {
+      const price = Number(product.costPrice ?? 0);
+      const rate = rates.get((product.costCurrency || 'CUP').toUpperCase());
+      if (price > 0 && rate !== undefined) {
+        costs.set(Number(product.id), Math.round(price * rate * 100) / 100);
+      }
+    }
+    return costs;
   }
 
   /** Guarda la declaración como está ahora. Una por tienda y día. */

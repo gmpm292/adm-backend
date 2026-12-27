@@ -50,6 +50,12 @@ export type DeclaredLine = {
   quantity: number;
   unitPrice: number;
   amount: number;
+  /**
+   * Coste unitario en CUP al declarar: el precio de coste del producto a la
+   * tasa del día. Null si el producto no tiene coste (o en declaraciones
+   * guardadas antes de añadirlo). Lo usa el cálculo de utilidades.
+   */
+  unitCost?: number | null;
   reason: DeclaredLineReason;
 };
 

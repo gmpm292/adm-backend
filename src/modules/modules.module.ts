@@ -17,6 +17,7 @@ import { ScopedAccessModule } from './scoped-access/scoped-access.module';
 import { StatisticsModule } from './statistics/statistics.module';
 import { WealthModule } from './wealth/wealth.module';
 import { DeclarationModule } from './declaration/declaration.module';
+import { TaxModule } from './tax/tax.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { DeclarationModule } from './declaration/declaration.module';
     StatisticsModule,
     WealthModule,
     DeclarationModule,
+    TaxModule,
   ],
   providers: [],
 })
