@@ -2,7 +2,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { compare } from 'bcrypt';
 import { randomUUID } from 'crypto';
@@ -15,6 +20,18 @@ import { UsersService } from '../../users/services/users.service';
 import { AuthParameterKey } from '../enums/auth-parameter-key.enum';
 import { addBearerPrefix } from '../helpers/bearer-token.helper';
 import { hashToken } from '../helpers/token-hash.helper';
+import {
+  claimOnce,
+  countAttempt,
+  TwoFactorRedisClient,
+} from '../helpers/two-factor-store.helper';
+import {
+  decryptSecret,
+  derivedKey,
+  encryptSecret,
+  isEncryptedSecret,
+  keyFromText,
+} from '../helpers/two-factor-secret.cipher';
 
 import { JWTPayload } from '../dto/jwt-payload.dto';
 import { AccessTokenReason } from '../enums/access-token-reason';
@@ -40,13 +57,18 @@ import { Role } from '../../../core/enums/role.enum';
 const REFRESH_TOKEN_GRACE_PERIOD = 30;
 const MAX_TWO_FACTOR_ATTEMPTS = 5;
 const TWO_FACTOR_LOCKOUT_SECONDS = 15 * 60;
+/** Cada código TOTP vale un periodo (30 s); se recuerda usado algo más. */
+const TOTP_STEP_SECONDS = 30;
+const USED_CODE_TTL_SECONDS = 3 * TOTP_STEP_SECONDS;
 
 /**
  * Emite y valida los tokens de sesión (cookies, refresh rotativo, sesión
  * única en Redis) y gestiona el segundo factor (TOTP).
  */
 @Injectable()
-export class AuthService {
+export class AuthService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(AuthService.name);
+
   public constructor(
     @Inject(CACHE_MANAGER)
     private readonly cacheManager: Cache,
@@ -474,21 +496,25 @@ export class AuthService {
   }
 
   /**
-   * Genera y guarda un secreto TOTP sin activar el 2FA todavía (eso lo hace
-   * `finishConfigure2FA`). Devuelve la URL `otpauth://` para el código QR;
-   * el emisor está fijo como `GoldenSoft`.
+   * Devuelve la URL `otpauth://` para el código QR del emparejamiento. Si ya
+   * había uno pendiente (sin confirmar) se reutiliza, para que el QR no cambie
+   * al volver a abrir el diálogo; si no, genera un secreto nuevo y lo guarda
+   * cifrado. El 2FA no se activa hasta `finishConfigure2FA`; el emisor está
+   * fijo como `GoldenSoft`.
    */
   async generate2FASecret(currentUser: JWTPayload) {
-    const secret = authenticator.generateSecret();
-    // Store this secret in the user's profile or database
-    const user = await this.usersService.save2FASecret(currentUser.sub, secret);
-    // Then return the secret or QR code for the user to scan
-    const otpAuthUrl = authenticator.keyuri(
-      user?.email ?? '',
-      'GoldenSoft',
-      secret,
+    const current = await this.usersService.findOne(currentUser.sub);
+    const pending =
+      current.twoFASecret && !current.isTwoFactorConfigured
+        ? this.readSecret(current.twoFASecret)
+        : null;
+    const secret = pending ?? authenticator.generateSecret();
+    // Lanza 403 si ya está configurado; con el pendiente solo lo vuelve a guardar
+    const user = await this.usersService.save2FASecret(
+      currentUser.sub,
+      this.storeSecret(secret),
     );
-    return otpAuthUrl;
+    return authenticator.keyuri(user?.email ?? '', 'GoldenSoft', secret);
   }
 
   /**
@@ -507,7 +533,11 @@ export class AuthService {
       throw new UnauthorizedError(`You don't have a secret code`);
     }
 
-    await this.checkTwoFactorCode(id, token2fa, user.twoFASecret);
+    await this.checkTwoFactorCode(
+      id,
+      token2fa,
+      this.readSecret(user.twoFASecret),
+    );
     return user;
   }
 
@@ -522,40 +552,139 @@ export class AuthService {
     if (!user.twoFASecret) {
       throw new UnauthorizedError(`You don't have a secret code`);
     }
-    await this.checkTwoFactorCode(id, token2fa, user.twoFASecret);
+    await this.checkTwoFactorCode(
+      id,
+      token2fa,
+      this.readSecret(user.twoFASecret),
+    );
     await this.usersService.finishConfigure2FA(id);
 
     return user;
   }
 
   /**
-   * Comprueba un código TOTP contra `secret`. Tras `MAX_TWO_FACTOR_ATTEMPTS`
-   * fallos bloquea los intentos durante `TWO_FACTOR_LOCKOUT_SECONDS`; un
-   * acierto reinicia el contador.
+   * Comprueba un código TOTP contra `secret`.
+   * - Cada comprobación cuenta como intento antes de mirar el código, con un
+   *   contador atómico en Redis: tras `MAX_TWO_FACTOR_ATTEMPTS` se bloquea
+   *   hasta `TWO_FACTOR_LOCKOUT_SECONDS` después del primer fallo, aunque
+   *   lleguen muchas a la vez. Un acierto reinicia el contador.
+   * - Un código ya aceptado no vale otra vez en su periodo (lo recuerda
+   *   `USED_CODE_TTL_SECONDS`). La clave lleva el código: el de un secreto
+   *   recién emparejado en el mismo periodo sí vale.
    */
   private async checkTwoFactorCode(
     id: number,
     token2fa: string,
     secret: string,
   ): Promise<void> {
+    const client = this.redisClient();
     const attemptsKey = `TwoFactorAttempts${id}`;
-    const attempts = (await this.cacheManager.get<number>(attemptsKey)) ?? 0;
-    if (attempts >= MAX_TWO_FACTOR_ATTEMPTS) {
+    const attempts = await countAttempt(
+      client,
+      attemptsKey,
+      TWO_FACTOR_LOCKOUT_SECONDS,
+    );
+    if (attempts > MAX_TWO_FACTOR_ATTEMPTS) {
       throw new UnauthorizedError(
         'Too many 2FA attempts. Try again in a few minutes.',
       );
     }
 
-    const is2FAVerified = authenticator.check(token2fa ?? '', secret);
-    if (!is2FAVerified) {
-      // cache-manager-redis-store only honours the TTL passed as { ttl } (seconds)
-      await this.cacheManager.set(attemptsKey, attempts + 1, {
-        ttl: TWO_FACTOR_LOCKOUT_SECONDS,
-      } as any);
+    // El mismo instante para comprobar el código y para saber su periodo
+    const now = Date.now();
+    const totp = authenticator.clone({ epoch: now });
+    const code = (token2fa ?? '').replace(/\s/g, '');
+    if (!totp.check(code, secret)) {
       throw new UnauthorizedError('Invalid 2FA code');
+    }
+    const step = Math.floor(now / 1000 / TOTP_STEP_SECONDS);
+    const firstUse = await claimOnce(
+      client,
+      `TwoFactorUsedCode${id}:${step}:${code}`,
+      USED_CODE_TTL_SECONDS,
+    );
+    if (!firstUse) {
+      throw new UnauthorizedError('2FA code already used');
     }
 
     await this.cacheManager.del(attemptsKey);
+  }
+
+  /** Cliente de Redis de la caché, para las operaciones atómicas. */
+  private redisClient(): TwoFactorRedisClient {
+    return (
+      this.cacheManager as unknown as {
+        store: { getClient(): TwoFactorRedisClient };
+      }
+    ).store.getClient();
+  }
+
+  /**
+   * Claves del secreto del 2FA: la configurada (o una derivada de
+   * `ACCESS_TOKEN_SECRET` si no hay) y, para leer, la anterior.
+   */
+  private secretKeys(): Buffer[] {
+    const configured = this.configService.get<string>('TWO_FACTOR_SECRET_KEY');
+    const previous = this.configService.get<string>(
+      'TWO_FACTOR_SECRET_KEY_PREVIOUS',
+    );
+    const fallback = derivedKey(
+      this.configService.get<string>('ACCESS_TOKEN_SECRET') as string,
+    );
+    return [
+      configured ? keyFromText(configured) : fallback,
+      ...(previous ? [keyFromText(previous)] : []),
+      // Los cifrados antes de configurar la clave
+      ...(configured ? [fallback] : []),
+    ];
+  }
+
+  private storeSecret(secret: string): string {
+    return encryptSecret(secret, this.secretKeys()[0]);
+  }
+
+  private readSecret(stored: string): string {
+    return decryptSecret(stored, this.secretKeys());
+  }
+
+  /** Si `stored` está cifrado y se lee con `key`. */
+  private readsWith(stored: string, key: Buffer): boolean {
+    if (!isEncryptedSecret(stored)) return false;
+    try {
+      decryptSecret(stored, [key]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Al arrancar cifra los secretos que sigan en claro (los de antes de cifrar)
+   * y vuelve a cifrar con la clave actual los de una clave anterior.
+   */
+  async onApplicationBootstrap(): Promise<void> {
+    try {
+      const [current] = this.secretKeys();
+      let updated = 0;
+      const stored = await this.usersService.findTwoFactorSecrets();
+      for (const { id, twoFASecret } of stored) {
+        if (this.readsWith(twoFASecret, current)) continue;
+        await this.usersService.updateTwoFactorSecret(
+          id,
+          encryptSecret(this.readSecret(twoFASecret), current),
+        );
+        updated++;
+      }
+      if (updated) {
+        this.logger.log(
+          `2FA: ${updated} secretos cifrados con la clave actual`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `2FA: no se pudieron cifrar los secretos: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   // Operaciones de administrador (SUPER, lo exige el resolver): delegan en

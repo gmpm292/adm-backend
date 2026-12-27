@@ -34,6 +34,14 @@ export class EnvironmentVariables {
   public ACCESS_TOKEN_SECRET: string;
   @IsNotEmpty()
   public REFRESH_TOKEN_SECRET: string;
+  // Clave para cifrar en la base de datos los secretos del 2FA (cualquier
+  // texto largo y aleatorio). Sin ella se deriva una de ACCESS_TOKEN_SECRET.
+  // Si se cambia, sus secretos se siguen leyendo mientras se mantenga la
+  // anterior en TWO_FACTOR_SECRET_KEY_PREVIOUS.
+  @IsOptional()
+  public TWO_FACTOR_SECRET_KEY: string;
+  @IsOptional()
+  public TWO_FACTOR_SECRET_KEY_PREVIOUS: string;
   // Orígenes que pueden consultar la API, separados por comas; `*` acepta
   // cualquiera.
   @IsNotEmpty()
