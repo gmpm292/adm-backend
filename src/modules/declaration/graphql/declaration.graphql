@@ -121,6 +121,9 @@ type DeclaredLine {
   quantity: Float!
   unitPrice: Float!
   amount: Float!
+  # Coste unitario en CUP al declarar (precio de coste a la tasa del día);
+  # null en las declaraciones anteriores o si el producto no tiene coste
+  unitCost: Float
   reason: DeclaredLineReason!
 }
 
