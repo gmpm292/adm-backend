@@ -6,12 +6,15 @@ import {
   In,
   Repository,
 } from 'typeorm';
+import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { CreateSaleInput } from '../dto/create-sale.input';
 import { UpdateSaleInput } from '../dto/update-sale.input';
 import { QuoteSaleInput } from '../dto/quote-sale.input';
 import { BaseService } from '../../../../core/services/base.service';
-import { Sale } from '../entities/sale.entity';
+import { Sale, SalePaymentCorrection } from '../entities/sale.entity';
+import { User } from '../../../users/entities/user.entity';
+import { TransferCardSnapshot } from '../../transfer-card/services/transfer-card.service';
 import {
   ListFilter,
   ListOptions,
@@ -55,7 +58,30 @@ type SalePayment = {
   paymentMethod: PaymentMethod;
   /** Required for TRANSFER; replaced by `paymentDetails.transferCard`. */
   transferCardId?: number;
+  /** Nº de la transferencia; se guarda en `paymentDetails.reference`. */
+  reference?: string | null;
 };
+
+/** Sales whose payments can be corrected: the charged ones. */
+const CORRECTABLE_STATUSES = [
+  SaleStatus.CONFIRMED,
+  SaleStatus.PARTIALLY_REFUNDED,
+];
+
+/** Cents charged in each currency. */
+function centsByCurrency(
+  payments: Array<{ amount: number | string; currency: string }>,
+): Map<string, number> {
+  const sums = new Map<string, number>();
+  for (const payment of payments) {
+    const currency = String(payment.currency).toUpperCase();
+    sums.set(
+      currency,
+      (sums.get(currency) ?? 0) + Math.round(Number(payment.amount) * 100),
+    );
+  }
+  return sums;
+}
 
 export type SaleQuote = SalePaymentEvaluation & {
   lines: Array<{
@@ -701,6 +727,125 @@ export class SaleService extends BaseService<Sale> {
         (await this.nextInvoiceNumber(sale, effectiveDate, manager)),
       ...(cu && { updatedBy: { id: cu.sub } }),
     });
+  }
+
+  /**
+   * Corrige cómo se cobró una venta ya cobrada: la forma de pago, la tarjeta
+   * de cada transferencia y su número. Lo cobrado en cada moneda no cambia
+   * (se puede repartir entre varios pagos), así que el total y el cambio
+   * siguen igual. Queda en `paymentCorrections` con el motivo. Debe ir
+   * dentro de una transacción; el bloqueo de la declaración lo comprueba
+   * quien llama.
+   */
+  async correctPayments(
+    saleId: number,
+    payments: SalePayment[],
+    reason: string,
+    cu: JWTPayload,
+    manager: EntityManager,
+  ): Promise<Sale> {
+    const scopes = this.scopesFor(cu);
+    const sale = await this.findOne(saleId, cu, scopes, manager);
+    if (!CORRECTABLE_STATUSES.includes(sale.saleStatus)) {
+      throw new BadRequestError(
+        'Solo se puede corregir el cobro de una venta cobrada',
+      );
+    }
+    const why = reason?.trim();
+    if (!why) {
+      throw new BadRequestError('Escribe el motivo de la corrección');
+    }
+    if (!payments?.length) {
+      throw new BadRequestError('Indica al menos un pago');
+    }
+
+    const before = (sale.payments ?? []) as Array<{
+      amount: number;
+      currency: string;
+      paymentMethod: PaymentMethod;
+      paymentDetails?: Record<string, unknown>;
+    }>;
+    const charged = centsByCurrency(before);
+    const corrected = centsByCurrency(payments);
+    const sameAmounts =
+      charged.size === corrected.size &&
+      [...charged].every(
+        ([currency, cents]) => corrected.get(currency) === cents,
+      );
+    if (!sameAmounts) {
+      const list = (sums: Map<string, number>) =>
+        [...sums]
+          .map(([currency, cents]) => `${(cents / 100).toFixed(2)} ${currency}`)
+          .join(' + ');
+      throw new BadRequestError(
+        `Los pagos tienen que sumar lo mismo que se cobró en cada moneda (${list(charged)}), no ${list(corrected)}`,
+      );
+    }
+
+    const keptCards = before
+      .map((payment) => payment.paymentDetails?.transferCard)
+      .filter(Boolean) as TransferCardSnapshot[];
+    const after = await this.transferCardService.attachToPayments(
+      payments.map((payment) => ({
+        ...payment,
+        currency: payment.currency.toUpperCase(),
+      })),
+      {
+        businessId: sale.business?.id,
+        officeId: sale.office?.id,
+        departmentId: sale.department?.id,
+        teamId: sale.team?.id,
+      },
+      manager,
+      keptCards,
+    );
+
+    const comparable = (list: unknown[]) =>
+      JSON.stringify(
+        list.map((item) => {
+          const payment = item as (typeof before)[number];
+          const details = payment.paymentDetails ?? {};
+          return [
+            Math.round(Number(payment.amount) * 100),
+            String(payment.currency).toUpperCase(),
+            payment.paymentMethod,
+            (details.transferCard as TransferCardSnapshot | undefined)?.id ??
+              null,
+            (details.reference as string | undefined) ?? null,
+          ];
+        }),
+      );
+    if (comparable(before) === comparable(after)) {
+      throw new BadRequestError('No hay nada que corregir');
+    }
+
+    const user = await manager
+      .getRepository(User)
+      .findOne({ where: { id: cu.sub } });
+    const correction: SalePaymentCorrection = {
+      at: new Date().toISOString(),
+      by: {
+        id: cu.sub,
+        name:
+          user?.fullName ||
+          [user?.name, user?.lastName].filter(Boolean).join(' ') ||
+          null,
+      },
+      reason: why,
+      before,
+      after,
+    };
+
+    // jsonb: se guarda tal cual, sin el tipado parcial de TypeORM.
+    await manager.getRepository(Sale).update(saleId, {
+      payments: after,
+      paymentCorrections: [
+        ...(sale.paymentCorrections ?? []),
+        correction,
+      ] as unknown as QueryDeepPartialEntity<SalePaymentCorrection>[],
+      updatedBy: { id: cu.sub },
+    });
+    return this.findOne(saleId, cu, scopes, manager);
   }
 
   /** Lo cobrado frente al precio de las líneas. */

@@ -10,6 +10,7 @@ import {
   IsInt,
   IsPositive,
   Length,
+  MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PaymentMethod } from '../enums/payment-method.enum';
@@ -30,6 +31,12 @@ export class MakeSalePaymentInput {
   @IsOptional()
   @IsInt()
   transferCardId?: number;
+
+  /** Nº de la transferencia (el código de la confirmación), si se anota. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  reference?: string;
 }
 
 export class MakeSaleInput {

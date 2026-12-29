@@ -353,18 +353,30 @@ export class TransferCardService extends BaseService<TransferCard> {
    * Turns the payments of a sale into what is stored: a TRANSFER payment must
    * name an active card usable at `place`, and keeps a copy of it in
    * `paymentDetails.transferCard` so later edits to the card do not change
-   * the sale. Other payments drop `transferCardId`.
+   * the sale. Other payments drop `transferCardId`. A TRANSFER payment keeps
+   * its `reference` (nº de la transferencia) in `paymentDetails.reference`.
+   *
+   * `keptCards`: copies of cards the sale already had. When correcting a
+   * payment they are accepted even if the card is no longer usable.
    */
   async attachToPayments<
-    T extends { paymentMethod: PaymentMethod; transferCardId?: number },
+    T extends {
+      paymentMethod: PaymentMethod;
+      transferCardId?: number;
+      reference?: string | null;
+    },
   >(
     payments: T[],
     place: CardPlace,
     manager?: EntityManager,
+    keptCards: TransferCardSnapshot[] = [],
   ): Promise<
     Array<
-      Omit<T, 'transferCardId'> & {
-        paymentDetails?: { transferCard: TransferCardSnapshot };
+      Omit<T, 'transferCardId' | 'reference'> & {
+        paymentDetails?: {
+          transferCard: TransferCardSnapshot;
+          reference?: string;
+        };
       }
     >
   > {
@@ -373,7 +385,7 @@ export class TransferCardService extends BaseService<TransferCard> {
     );
     const usable = needsCard ? await this.findUsable(place, manager) : [];
 
-    return payments.map(({ transferCardId, ...payment }) => {
+    return payments.map(({ transferCardId, reference, ...payment }) => {
       if (payment.paymentMethod !== PaymentMethod.TRANSFER) return payment;
       if (!transferCardId) {
         throw new BadRequestError(
@@ -381,14 +393,23 @@ export class TransferCardService extends BaseService<TransferCard> {
         );
       }
       const card = usable.find((candidate) => candidate.id === transferCardId);
-      if (!card) {
+      const kept = keptCards.find(
+        (candidate) => candidate.id === transferCardId,
+      );
+      if (!card && !kept) {
         throw new BadRequestError(
           'La tarjeta elegida no está activa o no se puede usar en esta tienda',
         );
       }
+      const code = reference?.trim();
       return {
         ...payment,
-        paymentDetails: { transferCard: this.snapshot(card) },
+        paymentDetails: {
+          transferCard: card
+            ? this.snapshot(card)
+            : (kept as TransferCardSnapshot),
+          ...(code && { reference: code }),
+        },
       };
     });
   }

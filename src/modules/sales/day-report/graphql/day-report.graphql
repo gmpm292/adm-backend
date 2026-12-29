@@ -140,5 +140,7 @@ extend type Query {
 
 extend type Mutation {
   createDayReport(input: CreateDayReportInput!): DayReport!
+  # Recalcula el resumen de ventas de un cierre guardado (tras corregir cobros)
+  refreshDayReportSummary(id: Int!): DayReport!
   removeDayReports(ids: [Int!]!): [DayReport]!
 }

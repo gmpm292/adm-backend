@@ -19,6 +19,11 @@ import { User } from '../../../users/entities/user.entity';
 import { Product } from '../../../inventory/product/entities/product.entity';
 import { ProductService } from '../../../inventory/product/services/product.service';
 import { DayReport } from '../entities/day-report.entity';
+import { ConfigService } from '../../../../common/config';
+import {
+  offsetAtEndOfDay,
+  resolveTimeZone,
+} from '../../../../core/utils/business-day';
 import {
   DayReportInventoryKind,
   DayReportMoment,
@@ -65,6 +70,7 @@ export class DayReportService extends BaseService<DayReport> {
     private dayReportRepository: Repository<DayReport>,
     private productService: ProductService,
     private daySales: DaySalesService,
+    private configService: ConfigService,
     protected scopedAccessService: ScopedAccessService,
   ) {
     super(dayReportRepository);
@@ -375,6 +381,48 @@ export class DayReportService extends BaseService<DayReport> {
       isSecurityBaseEntity: false,
     });
     return this.findOne(created.id as number, cu, undefined, manager);
+  }
+
+  /**
+   * Vuelve a calcular el resumen de ventas (cobrado por forma de pago y por
+   * tarjeta) de un cierre de inventarios de venta guardado, por ejemplo
+   * después de corregir el cobro de una venta. Los conteos y las líneas no
+   * cambian.
+   */
+  async refreshSummary(
+    id: number,
+    cu: JWTPayload,
+    manager: EntityManager = this.dayReportRepository.manager,
+  ): Promise<DayReport> {
+    const report = await this.findOne(id, cu, undefined, manager);
+    if (
+      report.moment !== DayReportMoment.CLOSING ||
+      report.inventoryKind !== DayReportInventoryKind.SALE ||
+      !report.currency
+    ) {
+      throw new BadRequestError(
+        'Solo los cierres de inventarios de venta tienen resumen de ventas',
+      );
+    }
+
+    const timeZone = resolveTimeZone(
+      await this.configService.getAsync<string>('BUSINESS_TIME_ZONE'),
+    );
+    const day = this.daySales.resolveDay(
+      report.reportDate,
+      offsetAtEndOfDay(timeZone, report.reportDate),
+    );
+    const summary = await this.daySales.salesSummary(
+      report.office?.id as number,
+      day,
+      report.currency,
+      manager,
+    );
+    await manager.getRepository(DayReport).update(id, {
+      summary,
+      updatedBy: { id: cu.sub },
+    });
+    return this.findOne(id, cu, undefined, manager);
   }
 
   async find(

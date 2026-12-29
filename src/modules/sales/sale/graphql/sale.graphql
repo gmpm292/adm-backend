@@ -41,8 +41,11 @@ type Sale implements SecurityBaseEntity {
   refundedAmount: Float
   # Change handed back to the customer, in totalAmountCurrency.
   changeAmount: Float
-  # Pagos recibidos: [{ amount, currency, paymentMethod }]
+  # Pagos recibidos: [{ amount, currency, paymentMethod, paymentDetails }].
+  # paymentDetails: { transferCard, reference } en las transferencias.
   payments: JSON
+  # Correcciones del cobro: [{ at, by: { id, name }, reason, before, after }]
+  paymentCorrections: JSON
   customer: Customer
   details: [SaleDetail]
   saleStatus: SaleStatus
@@ -233,6 +236,8 @@ input MakeSalePaymentInput {
   paymentMethod: PaymentMethod!
   "Required for TRANSFER: an active card usable at the sale's store"
   transferCardId: Int
+  "Nº de la transferencia (código de la confirmación), opcional"
+  reference: String
 }
 
 input MakeSaleInput {
@@ -281,4 +286,3 @@ extend type Mutation {
 
   refundSale(refundSaleInput: RefundSaleInput!): Sale!
 }
-
