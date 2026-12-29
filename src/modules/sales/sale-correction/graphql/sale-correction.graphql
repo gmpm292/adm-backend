@@ -1,0 +1,40 @@
+# Corrección del cobro de una venta ya cobrada (forma de pago, tarjeta y nº de
+# transferencia), con lo que hay que rehacer después.
+
+type SaleCorrectionStatus {
+  saleId: Int!
+  # Día de la venta en el calendario del negocio (YYYY-MM-DD)
+  date: String!
+  officeId: Int
+  # Si el cobro se puede corregir ahora; si no, `reason` dice por qué
+  correctable: Boolean!
+  reason: String
+  # Las declaraciones de la tienda están bloqueadas hasta este día (incluido)
+  lockedUntil: String
+  # Declaración guardada de ese día, si la hay: hay que rehacerla
+  declarationId: Int
+  # Cierre de inventarios de venta guardado de ese día: hay que actualizarlo
+  closingReportId: Int
+}
+
+input CorrectSalePaymentsInput {
+  saleId: Int!
+  # Los pagos tal como debieron quedar; en cada moneda suman lo cobrado
+  payments: [MakeSalePaymentInput!]!
+  reason: String!
+}
+
+type SalePaymentCorrectionResult {
+  sale: Sale!
+  status: SaleCorrectionStatus!
+}
+
+extend type Query {
+  saleCorrectionStatus(saleId: Int!): SaleCorrectionStatus!
+}
+
+extend type Mutation {
+  correctSalePayments(
+    input: CorrectSalePaymentsInput!
+  ): SalePaymentCorrectionResult!
+}

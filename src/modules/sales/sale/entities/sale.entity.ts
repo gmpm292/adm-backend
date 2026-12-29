@@ -3,6 +3,15 @@ import { SecurityBaseEntity } from '../../../../core/entities/security-base.enti
 import { Customer } from '../../customer/entities/customer.entity';
 import { SaleDetail } from '../../sale-detail/entities/sale-detail.entity';
 import { PaymentMethod } from '../enums/payment-method.enum';
+
+/** Una corrección del cobro: quién, cuándo, por qué y los pagos antes y después. */
+export type SalePaymentCorrection = {
+  at: string;
+  by: { id: number; name: string | null };
+  reason: string;
+  before: unknown[];
+  after: unknown[];
+};
 import { Worker } from '../../../payroll/worker/entities/worker.entity';
 import { WorkerPayment } from '../../../payroll/worker-payment/entities/worker-payment.entity';
 import { SaleStatus } from '../enums/sale-status.enum';
@@ -30,6 +39,11 @@ export class Sale extends SecurityBaseEntity {
     // TRANSFER payments store `paymentDetails.transferCard`: a copy of the
     // card the money went to (`TransferCardSnapshot`).
   }>;
+
+  // Correcciones del cobro después de cobrar (forma de pago, tarjeta, nº de
+  // transferencia), de la más antigua a la más reciente.
+  @Column({ type: 'jsonb', nullable: true })
+  paymentCorrections?: SalePaymentCorrection[] | null;
 
   @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
   totalAmount?: number; // Ahora es un campo calculado

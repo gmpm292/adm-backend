@@ -89,6 +89,16 @@ export class DayReportResolver {
 
   @Roles(Role.SUPER, Role.PRINCIPAL, Role.ADMIN)
   @UseGuards(AccessTokenAuthGuard, RoleGuard)
+  @Mutation('refreshDayReportSummary')
+  async refreshSummary(
+    @CurrentUser() user: JWTPayload,
+    @Args('id') id: number,
+  ) {
+    return this.dayReportService.refreshSummary(id, user);
+  }
+
+  @Roles(Role.SUPER, Role.PRINCIPAL, Role.ADMIN)
+  @UseGuards(AccessTokenAuthGuard, RoleGuard)
   @Mutation('removeDayReports')
   async remove(@CurrentUser() user: JWTPayload, @Args('ids') ids: number[]) {
     return this.dayReportService.remove(ids, user);
