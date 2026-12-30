@@ -21,6 +21,7 @@ import { ValidateSalePaymentsInput } from '../dto/validate-sale-payments.input';
 import { SalePaymentValidationResponse } from '../types/sale-payment-validation.response';
 import { RefundSaleInput } from '../dto/refund-sale.input';
 import { QuoteSaleInput } from '../dto/quote-sale.input';
+import { SaleBackdateService } from '../services/sale-backdate.service';
 
 // Quien atiende al público: vende, cobra y consulta sus ventas.
 const SELLING_ROLES = [
@@ -37,6 +38,7 @@ export class SaleResolver {
   constructor(
     private readonly saleService: SaleService,
     private readonly saleCatalogService: SaleCatalogService,
+    private readonly saleBackdateService: SaleBackdateService,
   ) {}
 
   @Roles(...SELLING_ROLES)
@@ -98,6 +100,19 @@ export class SaleResolver {
     return this.saleService.quote(quoteSaleInput, user);
   }
 
+  // Aviso antes de cobrar con fecha anterior: si se puede y qué hay que
+  // rehacer después (declaración o cierre guardados de ese día).
+  @Roles(Role.SUPER, Role.PRINCIPAL, Role.ADMIN)
+  @UseGuards(AccessTokenAuthGuard, RoleGuard)
+  @Query('saleBackdateStatus')
+  async saleBackdateStatus(
+    @CurrentUser() user: JWTPayload,
+    @Args('officeId') officeId: number,
+    @Args('date') date: string,
+  ) {
+    return this.saleBackdateService.status(officeId, date, user);
+  }
+
   // Los datos generales de un borrador (cliente, mensajería) los completa
   // quien lo atiende; el servicio impide tocar una venta ya cobrada.
   @Roles(...SELLING_ROLES)
@@ -135,7 +150,6 @@ export class SaleResolver {
       makeSaleInput.saleId,
       makeSaleInput.payments,
       makeSaleInput.baseCurrency,
-      makeSaleInput.customDate,
       user,
     );
   }

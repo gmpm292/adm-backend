@@ -493,11 +493,16 @@ export class SaleDetailService extends BaseService<SaleDetail> {
     });
   }
 
-  /** Las reservas de las líneas pasan a ser salidas por venta. */
+  /**
+   * Las reservas de las líneas pasan a ser salidas por venta. En una venta
+   * atrasada (`effectiveDate`) las salidas se fechan en ese día para que el
+   * reporte de apertura y cierre de ese día cuadre.
+   */
   public async confirmSaleDetails(
     saleDetails: SaleDetail[],
     cu?: JWTPayload,
     manager?: EntityManager,
+    effectiveDate?: Date,
   ): Promise<void> {
     const repository =
       manager?.getRepository(SaleDetail) ?? this.saleDetailRepository;
@@ -511,6 +516,7 @@ export class SaleDetailService extends BaseService<SaleDetail> {
         cu,
         STOCK_SCOPES,
         manager,
+        effectiveDate,
       );
       await repository.update(saleDetail.id as number, {
         isConfirmed: true,

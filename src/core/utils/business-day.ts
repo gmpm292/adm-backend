@@ -80,3 +80,16 @@ export function endOfDayInstant(timeZone: string, date: string): Date {
       offsetAtEndOfDay(timeZone, date) * 60 * 1000,
   );
 }
+
+/**
+ * Instante de las 12:00 de ese día en la zona. El mediodía mantiene la fecha
+ * dentro del mismo día local al leerla en otra zona (una venta atrasada se
+ * guarda así para que los reportes la imputen al día elegido).
+ */
+export function noonIn(timeZone: string, date: string): Date {
+  const noonUtc = Date.parse(`${date}T12:00:00Z`);
+  const rough = new Date(
+    noonUtc - zoneOffsetMinutes(timeZone, new Date(noonUtc)) * 60 * 1000,
+  );
+  return new Date(noonUtc - zoneOffsetMinutes(timeZone, rough) * 60 * 1000);
+}

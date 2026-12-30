@@ -40,9 +40,10 @@ import { TransferCardService } from '../../transfer-card/services/transfer-card.
 import {
   SALE_SCOPES,
   STOCK_SCOPES,
-  canManageSales,
   isSellerOnly,
 } from '../helpers/sale-scopes';
+import { resolveSaleEffectiveDate } from '../helpers/sale-backdate';
+import { SaleBackdateService } from './sale-backdate.service';
 import {
   SalePaymentEvaluation,
   defaultSaleCurrency,
@@ -118,6 +119,7 @@ export class SaleService extends BaseService<Sale> {
     private productService: ProductService,
     private paymentRollbackService: PaymentRollbackService,
     private transferCardService: TransferCardService,
+    private saleBackdateService: SaleBackdateService,
 
     protected scopedAccessService: ScopedAccessService,
   ) {
@@ -169,6 +171,12 @@ export class SaleService extends BaseService<Sale> {
 
     if (!details?.length) {
       throw new BadRequestError('Agrega al menos un producto a la venta');
+    }
+
+    if (customDate && !payments?.length) {
+      throw new BadRequestError(
+        'La fecha anterior solo se puede indicar al cobrar la venta, no al guardar un borrador',
+      );
     }
 
     const salesWorker = await this.resolveSalesWorker(
@@ -608,27 +616,18 @@ export class SaleService extends BaseService<Sale> {
     });
   }
 
-  /** Cobra una venta en borrador. */
+  /** Cobra una venta en borrador, siempre con la fecha y hora actuales. */
   async makeSale(
     saleId: number,
     payments: SalePayment[],
     baseCurrency?: string,
-    customDate?: Date,
     cu?: JWTPayload,
     scopes?: ScopedAccessEnum[],
     manager?: EntityManager,
   ): Promise<Sale> {
     if (!manager) {
       return this.saleRepository.manager.transaction((txManager) =>
-        this.makeSale(
-          saleId,
-          payments,
-          baseCurrency,
-          customDate,
-          cu,
-          scopes,
-          txManager,
-        ),
+        this.makeSale(saleId, payments, baseCurrency, cu, scopes, txManager),
       );
     }
     scopes = this.scopesFor(cu, scopes);
@@ -637,7 +636,7 @@ export class SaleService extends BaseService<Sale> {
       saleId,
       payments,
       baseCurrency,
-      customDate,
+      undefined,
       cu,
       scopes,
       manager,
@@ -649,12 +648,16 @@ export class SaleService extends BaseService<Sale> {
    * Cobro común a createSale y makeSale (dentro de su transacción): valida
    * estado, mensajero y pagos, convierte las reservas en salidas y guarda
    * total, fecha efectiva y número de factura.
+   *
+   * Con `customDate` (solo createSale) la venta queda en ese día anterior a
+   * las 12:00 del calendario del negocio, y los movimientos de inventario se
+   * fechan igual para que el reporte de ese día cuadre.
    */
   private async finalize(
     saleId: number,
     payments: SalePayment[],
     baseCurrency: string | undefined,
-    customDate: Date | undefined,
+    customDate: string | undefined,
     cu: JWTPayload | undefined,
     scopes: ScopedAccessEnum[] | undefined,
     manager: EntityManager,
@@ -691,6 +694,24 @@ export class SaleService extends BaseService<Sale> {
       throw new BadRequestError(evaluation.message);
     }
 
+    // Fecha de la venta: la actual o, solo para SUPER/PRINCIPAL/ADMIN, un día
+    // anterior cuyo período de nómina esté abierto y sus declaraciones sin
+    // bloquear. Se comprueba antes de tocar stock ni pagos.
+    const timeZone = await this.saleBackdateService.timeZone();
+    const { effectiveDate, backdatedDay } = resolveSaleEffectiveDate(
+      customDate,
+      cu,
+      timeZone,
+    );
+    if (backdatedDay) {
+      await this.saleBackdateService.assertBackdateAllowed(
+        backdatedDay,
+        sale.business?.id ?? cu?.businessId,
+        sale.office?.id ?? null,
+        manager,
+      );
+    }
+
     // A TRANSFER payment needs a card usable at the sale's store (and, when
     // known, the cashier's department and team).
     const storedPayments = await this.transferCardService.attachToPayments(
@@ -708,11 +729,8 @@ export class SaleService extends BaseService<Sale> {
       details.map((detail) => ({ ...detail, sale })),
       cu,
       manager,
+      backdatedDay ? effectiveDate : undefined,
     );
-
-    // Solo quien administra puede fechar la venta en otro día.
-    const effectiveDate =
-      customDate && canManageSales(cu) ? new Date(customDate) : new Date();
 
     await manager.getRepository(Sale).update(saleId, {
       payments: storedPayments,

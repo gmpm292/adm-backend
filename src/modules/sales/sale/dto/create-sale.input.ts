@@ -2,7 +2,6 @@ import {
   IsNumber,
   IsEnum,
   IsOptional,
-  IsDate,
   IsArray,
   ValidateNested,
   IsBoolean,
@@ -11,6 +10,7 @@ import {
   IsPositive,
   ArrayMinSize,
   Length,
+  Matches,
 } from 'class-validator';
 import { PaymentMethod } from '../enums/payment-method.enum';
 import { CreateSecurityBaseInput } from '../../../../core/dtos/create-security-base.input';
@@ -86,7 +86,13 @@ export class CreateSaleInput extends CreateSecurityBaseInput {
   @Length(3, 3)
   baseCurrency?: string;
 
+  // Día de la venta (YYYY-MM-DD), anterior a hoy: solo SUPER, PRINCIPAL y
+  // ADMIN, y únicamente al cobrarla (con `payments`). Se guarda a las 12:00
+  // del calendario del negocio.
   @IsOptional()
-  @IsDate()
-  customDate?: Date;
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'customDate debe tener el formato YYYY-MM-DD',
+  })
+  customDate?: string;
 }
