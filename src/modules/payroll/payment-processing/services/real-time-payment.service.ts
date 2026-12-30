@@ -112,6 +112,14 @@ export class RealTimePaymentService {
         sale.business?.id ?? cu?.businessId,
       ));
 
+    // Nada de comisiones en un período ya cerrado: las ventas atrasadas se
+    // rechazan al cobrarlas en ese caso, y aquí se evita recalcularlas.
+    if (payrollPeriod.isClosed) {
+      throw new BadRequestError(
+        `El período ${payrollPeriod.name} está cerrado: no se pueden calcular comisiones en él`,
+      );
+    }
+
     // 1. Lo calculado antes: se respeta lo pagado, el resto se rehace
     const keptRuleIds = await this.clearUnpaidPayments(
       sale,

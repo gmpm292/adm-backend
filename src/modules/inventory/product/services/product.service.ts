@@ -1074,7 +1074,8 @@ export class ProductService extends BaseService<Product> {
 
   /**
    * Al cobrar la venta, sus salidas reservadas pasan a `SALE_CONFIRMED` con la
-   * referencia de la venta. El stock ya salió al reservar.
+   * referencia de la venta. El stock ya salió al reservar. Con `effectiveDate`
+   * (venta atrasada) la salida queda fechada en ese día, no en el del cobro.
    */
   public async confirmSale(
     reservationId: string,
@@ -1082,6 +1083,7 @@ export class ProductService extends BaseService<Product> {
     cu?: JWTPayload,
     scopes?: ScopedAccessEnum[],
     manager?: EntityManager,
+    effectiveDate?: Date,
   ): Promise<void> {
     // Buscar todas las reservas con este reservationId
     const reservations = (
@@ -1125,6 +1127,7 @@ export class ProductService extends BaseService<Product> {
         isReservation: false,
         referenceId: saleReferenceId,
         reason: 'SALE_CONFIRMED',
+        ...(effectiveDate && { createdAt: effectiveDate }),
         ...(cu && { updatedBy: { id: cu.sub } }),
       },
     );

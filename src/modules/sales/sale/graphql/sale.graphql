@@ -176,6 +176,8 @@ type SaleCatalog {
   # Trabajador vinculado al usuario de la sesión
   currentWorkerId: Int
   canChooseSeller: Boolean!
+  # SUPER, PRINCIPAL y ADMIN pueden cobrar la venta con una fecha anterior
+  canChooseDate: Boolean!
 }
 
 input CreateSaleInput {
@@ -201,7 +203,11 @@ input CreateSaleInput {
   # Con pagos la venta se crea ya cobrada
   payments: [MakeSalePaymentInput!]
   baseCurrency: String
-  customDate: Date
+  # Día de la venta (YYYY-MM-DD), anterior a hoy y solo al cobrarla (con
+  # payments). Solo SUPER, PRINCIPAL y ADMIN; se guarda a las 12:00 del
+  # calendario del negocio. Exige período de nómina abierto y declaraciones
+  # sin bloquear para ese día (ver saleBackdateStatus).
+  customDate: String
 }
 
 input SaleDetailInput {
@@ -244,7 +250,6 @@ input MakeSaleInput {
   saleId: Int!
   payments: [MakeSalePaymentInput!]!
   baseCurrency: String
-  customDate: Date
 }
 
 input ValidateSalePaymentsInput {
@@ -264,12 +269,35 @@ input RefundSaleInput {
   saleDetailIds: [Int!]
 }
 
+# Si una tienda admite ventas con fecha anterior en un día, y qué hay que
+# rehacer después de registrarlas.
+type SaleBackdateStatus {
+  # Día consultado (YYYY-MM-DD, calendario del negocio)
+  date: String!
+  officeId: Int
+  allowed: Boolean!
+  # Por qué no se puede: período de nómina cerrado o inexistente,
+  # declaraciones bloqueadas, fecha no anterior a hoy...
+  reason: String
+  # Período de nómina abierto que cubre ese día, si lo hay
+  payrollPeriodId: Int
+  payrollPeriodName: String
+  # Declaraciones de la tienda bloqueadas hasta este día (incluido)
+  lockedUntil: String
+  # Declaración guardada de ese día: hay que rehacerla tras la venta
+  declarationId: Int
+  # Cierre de inventarios de venta guardado de ese día: hay que actualizarlo
+  closingReportId: Int
+}
+
 extend type Query {
   sales(options: ListOptions): SalesSummary!
   sale(id: Int!): Sale
   salesByCustomer(customerId: Int!): [Sale]!
   saleCatalog(officeId: Int): SaleCatalog!
   quoteSale(quoteSaleInput: QuoteSaleInput!): SaleQuote!
+  # Aviso previo al cobro con fecha anterior (solo SUPER, PRINCIPAL y ADMIN)
+  saleBackdateStatus(officeId: Int!, date: String!): SaleBackdateStatus!
 }
 
 extend type Mutation {

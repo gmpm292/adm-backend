@@ -4,6 +4,7 @@ import {
   DEFAULT_BUSINESS_TIME_ZONE,
   endOfDayInstant,
   isCalendarDate,
+  noonIn,
   offsetAtEndOfDay,
   resolveTimeZone,
   zoneOffsetMinutes,
@@ -64,5 +65,26 @@ describe('business-day', () => {
     expect(endOfDayInstant(HAVANA, '2026-07-01').toISOString()).toBe(
       '2026-07-02T04:00:00.000Z',
     );
+  });
+
+  it('da las 12:00 locales del día, también en días de cambio de hora', () => {
+    expect(noonIn(HAVANA, '2026-12-17').toISOString()).toBe(
+      '2026-12-17T17:00:00.000Z',
+    );
+    expect(noonIn(HAVANA, '2026-07-01').toISOString()).toBe(
+      '2026-07-01T16:00:00.000Z',
+    );
+    expect(noonIn(HAVANA, '2026-03-08').toISOString()).toBe(
+      '2026-03-08T16:00:00.000Z',
+    );
+    expect(noonIn('UTC', '2026-12-17').toISOString()).toBe(
+      '2026-12-17T12:00:00.000Z',
+    );
+  });
+
+  it('el mediodía sigue siendo el mismo día en el calendario del negocio', () => {
+    for (const day of ['2026-12-17', '2026-03-08', '2026-11-01']) {
+      expect(calendarDayIn(HAVANA, noonIn(HAVANA, day))).toBe(day);
+    }
   });
 });

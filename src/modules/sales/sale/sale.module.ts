@@ -16,10 +16,27 @@ import { InventoryModule } from '../../inventory/inventory/inventory.module';
 import { InventoryMovementModule } from '../../inventory/inventory-movement/inventory-movement.module';
 import { PaymentRollbackModule } from '../../payroll/payment-processing/payment-rollback.module';
 import { TransferCardModule } from '../transfer-card/transfer-card.module';
+import { PayrollPeriod } from '../../payroll/payroll-period/entities/payroll-period.entity';
+import { Declaration } from '../../declaration/entities/declaration.entity';
+import { DeclarationSettings } from '../../declaration/entities/declaration-settings.entity';
+import { DayReport } from '../day-report/entities/day-report.entity';
+import { Office } from '../../company/office/entities/co_office.entity';
+import { SaleBackdateService } from './services/sale-backdate.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Sale, User, Customer, SaleDetail, Worker]),
+    TypeOrmModule.forFeature([
+      Sale,
+      User,
+      Customer,
+      SaleDetail,
+      Worker,
+      PayrollPeriod,
+      Declaration,
+      DeclarationSettings,
+      DayReport,
+      Office,
+    ]),
     forwardRef(() => CustomerModule),
     forwardRef(() => SaleDetailModule),
     forwardRef(() => ProductModule),
@@ -29,7 +46,12 @@ import { TransferCardModule } from '../transfer-card/transfer-card.module';
     PaymentRollbackModule,
     TransferCardModule,
   ],
-  providers: [SaleResolver, SaleService, SaleCatalogService],
+  providers: [
+    SaleResolver,
+    SaleService,
+    SaleCatalogService,
+    SaleBackdateService,
+  ],
   exports: [SaleResolver, SaleService],
 })
 export class SaleModule {}

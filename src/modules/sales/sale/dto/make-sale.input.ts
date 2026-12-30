@@ -3,7 +3,6 @@ import {
   IsNumber,
   IsString,
   IsOptional,
-  IsDate,
   ValidateNested,
   ArrayMinSize,
   IsEnum,
@@ -53,8 +52,4 @@ export class MakeSaleInput {
   @IsString()
   @Length(3, 3)
   baseCurrency?: string;
-
-  @IsOptional()
-  @IsDate()
-  customDate?: Date;
 }

@@ -9,7 +9,7 @@ import { Product } from '../../../inventory/product/entities/product.entity';
 import { ProductService } from '../../../inventory/product/services/product.service';
 import { Currency } from '../../../payroll/currency/entities/currency.entity';
 import { Worker } from '../../../payroll/worker/entities/worker.entity';
-import { isSellerOnly } from '../helpers/sale-scopes';
+import { isSellerOnly, canManageSales } from '../helpers/sale-scopes';
 import {
   TransferCardService,
   TransferCardSnapshot,
@@ -57,6 +57,7 @@ export type SaleCatalog = {
   transferCards: TransferCardSnapshot[];
   currentWorkerId: number | null;
   canChooseSeller: boolean;
+  canChooseDate: boolean;
 };
 
 /**
@@ -99,6 +100,7 @@ export class SaleCatalogService {
       transferCards: [],
       currentWorkerId: null,
       canChooseSeller: !isSellerOnly(cu),
+      canChooseDate: canManageSales(cu),
     };
     if (!office) return empty;
 
