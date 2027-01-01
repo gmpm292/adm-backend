@@ -213,6 +213,15 @@ describe('calculateDeclaration', () => {
     expect(Math.abs(result.declaredAmount - 3010)).toBeLessThanOrEqual(150);
   });
 
+  it('no recibe compensación cuando el día no participa', () => {
+    const result = calculateDeclaration(
+      input({ carry: 500, participatesInCompensation: false }),
+    );
+    expect(result.carry).toBe(0);
+    expect(result.target).toBe(3510);
+    expect(Math.abs(result.declaredAmount - 3510)).toBeLessThanOrEqual(110);
+  });
+
   it('convierte a CUP con la tasa del día y descuenta el cambio del efectivo', () => {
     const result = calculateDeclaration(input({ percentage: 100, carry: 0 }));
     // Al 100 % se declara todo lo declarable (no la venta 4).

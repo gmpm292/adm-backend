@@ -57,6 +57,8 @@ export type DeclarationCalcInput = {
   percentage: number;
   /** Lo declarado de más (o de menos, negativo) en días anteriores del mes. */
   carry: number;
+  /** Si es falso, el día no recibe ni transfiere compensación. */
+  participatesInCompensation?: boolean;
   /** Ventas que el usuario quiere declarar sí o sí. */
   includedSaleIds?: Set<number>;
   /** Ventas que el usuario no quiere declarar para llegar al objetivo. */
@@ -206,7 +208,8 @@ export function calculateDeclaration(
 
   const totalCents = prepared.reduce((sum, p) => sum + p.saleCents, 0);
   const dayTargetCents = Math.round((totalCents * input.percentage) / 100);
-  const carryCents = toCents(input.carry);
+  const carryCents =
+    input.participatesInCompensation === false ? 0 : toCents(input.carry);
   const targetCents = Math.max(0, dayTargetCents - carryCents);
 
   const builders = new Map<number, SaleBuilder>();
