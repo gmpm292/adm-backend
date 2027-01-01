@@ -50,6 +50,7 @@ export type DeclarationPreview = {
   dayTarget: number;
   carry: number;
   target: number;
+  participatesInCompensation: boolean;
   declaredAmount: number;
   fiscalAmount: number;
   cashAmount: number;
@@ -128,8 +129,8 @@ export class DeclarationService extends BaseService<Declaration> {
   }
 
   /**
-   * Lo declarado de más (positivo) o de menos en los días anteriores del
-   * mismo mes, desde la fecha de inicio.
+   * Lo declarado de más (positivo) o de menos en los días anteriores
+   * participantes del mismo mes, desde la fecha de inicio.
    */
   private async carryOf(
     officeId: number,
@@ -143,6 +144,7 @@ export class DeclarationService extends BaseService<Declaration> {
       `SELECT sum(d."declaredAmount" - d."dayTarget") AS carry
          FROM dc_declarations d
         WHERE d."deletedAt" IS NULL
+          AND d."participatesInCompensation"
           AND d."officeId" = $1
           AND d."declarationDate" >= $2::date
           AND d."declarationDate" < $3::date`,
@@ -170,7 +172,7 @@ export class DeclarationService extends BaseService<Declaration> {
       input.date,
       offsetAtEndOfDay(timeZone, input.date),
     );
-    const [sales, rates, carry, inventories] = await Promise.all([
+    const [sales, rates, carry, inventories, saved] = await Promise.all([
       this.daySales.salesOfDay(officeId, day, manager),
       this.currencyService.ratesOn(
         endOfDayInstant(timeZone, input.date),
@@ -178,7 +180,14 @@ export class DeclarationService extends BaseService<Declaration> {
       ),
       this.carryOf(officeId, input.date, settings.startDate, manager),
       this.settingsService.saleInventories(officeId, manager),
+      manager.getRepository(Declaration).findOne({
+        where: { office: { id: officeId }, declarationDate: input.date },
+      }),
     ]);
+    const participatesInCompensation =
+      input.participatesInCompensation ??
+      saved?.participatesInCompensation ??
+      true;
 
     const nonReplenishable = new Set(settings.nonReplenishableInventoryIds);
     const result = calculateDeclaration({
@@ -189,6 +198,7 @@ export class DeclarationService extends BaseService<Declaration> {
       nonReplenishableInventoryIds: nonReplenishable,
       percentage: settings.percentage,
       carry,
+      participatesInCompensation,
       includedSaleIds: new Set(input.includedSaleIds ?? []),
       excludedSaleIds: new Set(input.excludedSaleIds ?? []),
     });
@@ -206,10 +216,6 @@ export class DeclarationService extends BaseService<Declaration> {
     const usedCurrencies = new Set(sales.map((sale) => sale.currency));
     const unitCosts = await this.unitCosts(result.sales, rates, manager);
 
-    const saved = await manager.getRepository(Declaration).findOne({
-      where: { office: { id: officeId }, declarationDate: input.date },
-    });
-
     return {
       office: { id: officeId, name: office.name },
       date: input.date,
@@ -219,6 +225,7 @@ export class DeclarationService extends BaseService<Declaration> {
       dayTarget: result.dayTarget,
       carry: result.carry,
       target: result.target,
+      participatesInCompensation,
       declaredAmount: result.declaredAmount,
       fiscalAmount: result.fiscalAmount,
       cashAmount: result.cashAmount,
@@ -329,6 +336,7 @@ export class DeclarationService extends BaseService<Declaration> {
         dayTarget: declaration.dayTarget,
         carry: declaration.carry,
         target: declaration.target,
+        participatesInCompensation: declaration.participatesInCompensation,
         declaredAmount: declaration.declaredAmount,
         fiscalAmount: declaration.fiscalAmount,
         cashAmount: declaration.cashAmount,
@@ -397,7 +405,8 @@ export class DeclarationService extends BaseService<Declaration> {
    * Rehace con la configuración actual las declaraciones guardadas de la
    * tienda desde `fromDate`: las elimina y las vuelve a guardar en orden, para
    * que cada día compense con los anteriores ya rehechos. Conserva las ventas
-   * añadidas o quitadas a mano, la nota y si fue automática. Todo o nada.
+   * añadidas o quitadas a mano, la participación en la compensación, la nota y
+   * si fue automática. Todo o nada.
    */
   async redo(
     cu: JWTPayload,
@@ -448,6 +457,7 @@ export class DeclarationService extends BaseService<Declaration> {
         {
           officeId,
           date: old.declarationDate,
+          participatesInCompensation: old.participatesInCompensation ?? true,
           includedSaleIds: old.includedSaleIds ?? [],
           excludedSaleIds: old.excludedSaleIds ?? [],
           notes: old.notes ?? undefined,

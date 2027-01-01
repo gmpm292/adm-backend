@@ -74,6 +74,11 @@ export class DeclarationInput {
   @Matches(CALENDAR_DATE)
   date: string;
 
+  /** Si es falso, el día no recibe ni transfiere compensación. */
+  @IsOptional()
+  @IsBoolean()
+  participatesInCompensation?: boolean;
+
   /** Ventas que se declaran sí o sí (como efectivo). */
   @IsOptional()
   @IsArray()

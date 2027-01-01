@@ -192,6 +192,8 @@ type DeclarationPreview {
   dayTarget: Float!
   carry: Float!
   target: Float!
+  # Si es falso, el día no recibe ni transfiere compensación
+  participatesInCompensation: Boolean!
   declaredAmount: Float!
   fiscalAmount: Float!
   cashAmount: Float!
@@ -227,6 +229,8 @@ type Declaration implements SecurityBaseEntity {
   dayTarget: Float!
   carry: Float!
   target: Float!
+  # Si es falso, el día no recibe ni transfiere compensación
+  participatesInCompensation: Boolean!
   declaredAmount: Float!
   fiscalAmount: Float!
   cashAmount: Float!
@@ -249,6 +253,8 @@ type DeclarationsSummary {
 input DeclarationInput {
   officeId: Int
   date: String!
+  # Por defecto participa; si es falso, no recibe ni transfiere compensación
+  participatesInCompensation: Boolean
   # Ventas que se declaran sí o sí (como efectivo)
   includedSaleIds: [Int!]
   # Ventas que no se usan para llegar al objetivo
@@ -272,6 +278,8 @@ type RedoneDeclaration {
 input CreateDeclarationInput {
   officeId: Int
   date: String!
+  # Por defecto participa; si es falso, no recibe ni transfiere compensación
+  participatesInCompensation: Boolean
   includedSaleIds: [Int!]
   excludedSaleIds: [Int!]
   notes: String

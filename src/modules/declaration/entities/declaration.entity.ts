@@ -56,6 +56,10 @@ export class Declaration extends SecurityBaseEntity {
   @Column(money)
   target: number;
 
+  /** Si es falso, el día no recibe ni transfiere compensación. */
+  @Column({ type: 'boolean', default: true })
+  participatesInCompensation: boolean;
+
   @Column(money)
   declaredAmount: number;
 
